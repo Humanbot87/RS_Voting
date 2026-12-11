@@ -8,9 +8,7 @@ import {
   Printer, CheckCircle2, AlertTriangle, Info, Filter, Sparkles, Share2, QrCode, Play,
   Zap, Lightbulb, Trophy, HelpCircle, ExternalLink, Image as ImageIcon, EyeOff
 } from 'lucide-react';
-import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
-  getAuth,
   signInWithCustomToken, 
   signInAnonymously, 
   onAuthStateChanged, 
@@ -18,37 +16,9 @@ import {
   signInWithEmailAndPassword, 
   updatePassword 
 } from 'firebase/auth';
-import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
-import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
-
-// Eigenständige Firebase-Initialisierung (ES2015-kompatibel ohne import.meta)
-const runtimeEnv = (typeof process !== 'undefined' && process && process.env) ? process.env : {};
-
-const firebaseConfig = (() => {
-  try {
-    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-      return typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
-    }
-  } catch (e) {
-    console.error('Firebase config parse error:', e);
-  }
-  return {
-    apiKey: runtimeEnv.VITE_FIREBASE_API_KEY || runtimeEnv.REACT_APP_FIREBASE_API_KEY || 'demo-api-key',
-    authDomain: runtimeEnv.VITE_FIREBASE_AUTH_DOMAIN || runtimeEnv.REACT_APP_FIREBASE_AUTH_DOMAIN || 'demo-project.firebaseapp.com',
-    projectId: runtimeEnv.VITE_FIREBASE_PROJECT_ID || runtimeEnv.REACT_APP_FIREBASE_PROJECT_ID || 'demo-project',
-    storageBucket: runtimeEnv.VITE_FIREBASE_STORAGE_BUCKET || runtimeEnv.REACT_APP_FIREBASE_STORAGE_BUCKET || 'demo-project.appspot.com',
-    messagingSenderId: runtimeEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || runtimeEnv.REACT_APP_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
-    appId: runtimeEnv.VITE_FIREBASE_APP_ID || runtimeEnv.REACT_APP_FIREBASE_APP_ID || '1:000000000000:web:000000000000'
-  };
-})();
-
-const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
-const storage = getStorage(firebaseApp);
-const appId = typeof __app_id !== 'undefined' && __app_id
-  ? __app_id
-  : (runtimeEnv.VITE_APP_ID || runtimeEnv.REACT_APP_APP_ID || 'ruesssuuger-aemme-portal');
+import { collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
+import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+import { auth, db, storage, appId } from './firebase';
 
 const GROUPS = ['Vorstand', 'Aktiv Musig', 'Aktiv Wagenbau', 'Passiv', 'Ehrenmitglieder', 'Neumitglied Musig', 'Neumitglied Wagenbau'];
 const CATEGORIES = ['Generalversammlung', 'Sujetsitzung', 'Liederwahl', 'Freitext'];
