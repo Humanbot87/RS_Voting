@@ -8,7 +8,9 @@ import {
   Printer, CheckCircle2, AlertTriangle, Info, Filter, Sparkles, Share2, QrCode, Play,
   Zap, Lightbulb, Trophy, HelpCircle, ExternalLink, Image as ImageIcon, EyeOff
 } from 'lucide-react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
+  getAuth,
   signInWithCustomToken, 
   signInAnonymously, 
   onAuthStateChanged, 
@@ -16,9 +18,37 @@ import {
   signInWithEmailAndPassword, 
   updatePassword 
 } from 'firebase/auth';
-import { collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
-import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
-import { auth, db, storage, appId } from './firebase';
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
+import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+
+// Eigenständige Firebase-Initialisierung (ES2015-kompatibel ohne import.meta)
+const runtimeEnv = (typeof process !== 'undefined' && process && process.env) ? process.env : {};
+
+const firebaseConfig = (() => {
+  try {
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      return typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+    }
+  } catch (e) {
+    console.error('Firebase config parse error:', e);
+  }
+  return {
+    apiKey: runtimeEnv.VITE_FIREBASE_API_KEY || runtimeEnv.REACT_APP_FIREBASE_API_KEY || 'demo-api-key',
+    authDomain: runtimeEnv.VITE_FIREBASE_AUTH_DOMAIN || runtimeEnv.REACT_APP_FIREBASE_AUTH_DOMAIN || 'demo-project.firebaseapp.com',
+    projectId: runtimeEnv.VITE_FIREBASE_PROJECT_ID || runtimeEnv.REACT_APP_FIREBASE_PROJECT_ID || 'demo-project',
+    storageBucket: runtimeEnv.VITE_FIREBASE_STORAGE_BUCKET || runtimeEnv.REACT_APP_FIREBASE_STORAGE_BUCKET || 'demo-project.appspot.com',
+    messagingSenderId: runtimeEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || runtimeEnv.REACT_APP_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
+    appId: runtimeEnv.VITE_FIREBASE_APP_ID || runtimeEnv.REACT_APP_FIREBASE_APP_ID || '1:000000000000:web:000000000000'
+  };
+})();
+
+const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+const storage = getStorage(firebaseApp);
+const appId = typeof __app_id !== 'undefined' && __app_id
+  ? __app_id
+  : (runtimeEnv.VITE_APP_ID || runtimeEnv.REACT_APP_APP_ID || 'ruesssuuger-aemme-portal');
 
 const GROUPS = ['Vorstand', 'Aktiv Musig', 'Aktiv Wagenbau', 'Passiv', 'Ehrenmitglieder', 'Neumitglied Musig', 'Neumitglied Wagenbau'];
 const CATEGORIES = ['Generalversammlung', 'Sujetsitzung', 'Liederwahl', 'Freitext'];
@@ -704,9 +734,9 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
   const currentYearNum = Math.max(2026, new Date().getFullYear());
   const currentYearStr = String(currentYearNum);
   const [selectedYear, setSelectedYear] = useState(currentYearStr);
-  const [subTab, setSubTab] = useState('overview'); // 'overview' | 'shifts'
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'missing' | 'done' | 'multiple'
-  const [groupFilter, setGroupFilter] = useState('Aktiv'); // 'Aktiv' | 'Alle' | specific group
+  const [subTab, setSubTab] = useState('overview');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [groupFilter, setGroupFilter] = useState('Aktiv');
   const [searchTerm, setSearchTerm] = useState('');
   const [showShiftModal, setShowShiftModal] = useState(false);
   const [editingShift, setEditingShift] = useState(null);
@@ -719,7 +749,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
 
   const availableYears = useMemo(() => {
     const yrs = new Set();
-    // Ab 2026 fortlaufend bis mindestens nächstes Jahr (wächst jedes Jahr automatisch mit)
     for (let y = 2026; y <= currentYearNum + 1; y++) {
       yrs.add(String(y));
     }
@@ -741,7 +770,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [helperShifts, selectedYear]);
 
-  // Auswertung pro Mitglied für das gewählte Jahr
   const memberStats = useMemo(() => {
     return users
       .map(u => {
@@ -756,7 +784,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
         };
       })
       .sort((a, b) => {
-        // Zuerst nach Nachname/Vorname sortieren
         const nameA = `${a.user.firstName || ''} ${a.user.lastName || ''}`.toLowerCase();
         const nameB = `${b.user.firstName || ''} ${b.user.lastName || ''}`.toLowerCase();
         return nameA.localeCompare(nameB);
@@ -861,7 +888,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
 
   return (
     <div className="space-y-6">
-      {/* Header & Kennzahlen */}
       <div className="bg-gradient-to-br from-gray-900 via-gray-900 to-orange-950/30 border border-orange-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -911,7 +937,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
           </div>
         </div>
 
-        {/* Statistik-Kacheln (Klickbar zum Filtern) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
           <div
             onClick={() => { setSubTab('overview'); setStatusFilter('all'); }}
@@ -970,7 +995,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
         </div>
       </div>
 
-      {/* Modal / Formular zum Erstellen & Bearbeiten eines Helfereinsatzes */}
       {(showShiftModal || editingShift) && (
         <HelperShiftEditorModal
           initialData={editingShift}
@@ -985,7 +1009,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
         />
       )}
 
-      {/* Umschalter zwischen "Mitglieder-Kontrolle" und "Erfasste Helfereinsätze" */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 bg-gray-900 border border-gray-800 p-1.5 rounded-2xl w-fit">
           <button
@@ -1030,7 +1053,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
         )}
       </div>
 
-      {/* Ansicht 1: Mitglieder-Kontrolltabelle */}
       {subTab === 'overview' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
@@ -1192,7 +1214,6 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Ansicht 2: Liste aller erfassten Helfereinsätze (Events/Schichten) */}
       {subTab === 'shifts' && (
         <div className="grid gap-4">
           {shiftsForYear.length === 0 ? (
@@ -1226,7 +1247,7 @@ function HelperShiftsAdminView({ helperShifts, users, notify, askConfirm }) {
                           {shift.date ? new Date(shift.date).toLocaleDateString('de-CH', { day: '2-digit', month: 'long', year: 'numeric' }) : `Jahr ${selectedYear}`}
                         </span>
                         <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/15 text-emerald-400 px-2.5 py-0.5 rounded-full">
-                          {participants.length} {participants.length === 1 ? 'Helfer' : 'Helfer'} eingetragen
+                          {participants.length} Helfer eingetragen
                         </span>
                       </div>
                       <h3 className="text-xl font-black text-white mt-1.5">{shift.title}</h3>
@@ -1378,7 +1399,6 @@ function HelperShiftEditorModal({ initialData, selectedYear, users, activeGroups
         />
       </div>
 
-      {/* Mitglieder-Auswahl */}
       <div className="bg-gray-950 border border-gray-800 rounded-2xl p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <label className="text-xs font-black uppercase text-orange-400">
@@ -1449,7 +1469,7 @@ function HelperShiftEditorModal({ initialData, selectedYear, users, activeGroups
 
 function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
   const isAdmin = currentUser?.role === 'admin';
-  const [adminTab, setAdminTab] = useState('questions'); // 'questions' | 'leaderboard' | 'settings'
+  const [adminTab, setAdminTab] = useState('questions');
   const [showQuestionEditor, setShowQuestionEditor] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [selectedQuestionId, setSelectedQuestionId] = useState(null);
@@ -1545,7 +1565,7 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
       const allSubs = currentData.submissions || {};
       const userSubs = allSubs[currentUser.id] || {};
       if (userSubs[question.id]) {
-        return; // Bereits geantwortet
+        return;
       }
       const nextSubs = {
         ...allSubs,
@@ -1567,7 +1587,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
     notify("Deine Antwort wurde geheim eingeloggt! 🎭", "success");
   };
 
-  // Berechnung der Rangliste (für Admin immer sichtbar, für Mitglieder erst bei isResultsPublished)
   const leaderboard = useMemo(() => {
     const scoresMap = {};
 
@@ -1635,7 +1654,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
     if (selectedQuestionId) {
       return questions.find(q => q.id === selectedQuestionId) || null;
     }
-    // Standardmässig die erste offene Frage wählen, die das Mitglied noch nicht beantwortet hat
     const firstUnansweredActive = questions.find(q => q.status === 'active' && !mySubmissions[q.id]);
     if (firstUnansweredActive) return firstUnansweredActive;
     const firstActive = questions.find(q => q.status === 'active');
@@ -1647,7 +1665,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
     <div className="space-y-6">
       <ConfettiOverlay active={confettiActive} />
 
-      {/* Admin Control Bar (Stealth & Gewinner-Veröffentlichung) */}
       {isAdmin && (
         <div className="bg-gradient-to-r from-gray-900 via-gray-900 to-orange-950/30 border-2 border-orange-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -1760,7 +1777,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Admin Settings Sub-Tab */}
       {isAdmin && adminTab === 'settings' && (
         <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-xl">
           <h3 className="text-lg font-black text-white">Quiz-Titel & Einstellungen</h3>
@@ -1794,7 +1810,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Admin Geheime Rangliste Sub-Tab */}
       {isAdmin && adminTab === 'leaderboard' && (
         <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-5 shadow-xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1870,7 +1885,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Question Editor Modal / Form */}
       {isAdmin && (showQuestionEditor || editingQuestion) && (
         <QuizQuestionEditor
           initialData={editingQuestion}
@@ -1883,7 +1897,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         />
       )}
 
-      {/* Quiz Hero Header für alle */}
       <div className="bg-gradient-to-br from-gray-900 via-gray-900 to-orange-950/30 border border-orange-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -1908,7 +1921,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       </div>
 
-      {/* Wenn die Gewinner veröffentlicht wurden -> Offizielles Siegerpodest & Gesamtrangliste für alle sichtbar */}
       {quizData.isResultsPublished && (
         <div className="bg-gradient-to-br from-amber-500/15 via-gray-900 to-gray-900 border-2 border-amber-500/50 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl animate-in fade-in">
           <div className="text-center space-y-1">
@@ -1970,7 +1982,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Tages-Kacheln (Tag 1 bis Tag X) */}
       {questions.length === 0 ? (
         <div className="text-center py-16 bg-gray-900/40 rounded-3xl border border-dashed border-gray-800">
           <HelpCircle className="mx-auto text-gray-700 mb-3" size={44} />
@@ -2033,7 +2044,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
             })}
           </div>
 
-          {/* Detail-Karte der ausgewählten Tagesfrage */}
           {activeQuestion && (
             <QuizQuestionDetailCard
               key={activeQuestion.id}
@@ -2054,7 +2064,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Bild-Lightbox zum Vergrössern */}
       {enlargedImage && (
         <div
           onClick={() => setEnlargedImage(null)}
@@ -2074,7 +2083,6 @@ function QuizView({ quizData, currentUser, users, notify, askConfirm }) {
         </div>
       )}
 
-      {/* Beamer-Präsentationsmodus für das grosse Finale */}
       {beamerMode && (
         <div className="fixed inset-0 z-[270] bg-gray-950 flex flex-col p-6 sm:p-10 overflow-y-auto">
           <div className="flex items-center justify-between border-b border-gray-800 pb-5">
@@ -2261,7 +2269,6 @@ function QuizQuestionDetailCard({
         )}
       </div>
 
-      {/* Multimedia-Bereich: Bild, Link oder YouTube-Video */}
       {(question.imageUrl || question.linkUrl) && (
         <div className="space-y-4">
           {question.imageUrl && (
@@ -2307,7 +2314,6 @@ function QuizQuestionDetailCard({
         </div>
       )}
 
-      {/* Antwort-Bereich */}
       <form onSubmit={handleSend} className="space-y-4">
         {question.questionType === 'text' ? (
           <div className="space-y-2">
@@ -2374,7 +2380,6 @@ function QuizQuestionDetailCard({
           </div>
         )}
 
-        {/* Submit-Button oder Geheimhaltungs-Bestätigung */}
         {canVoteNow && (
           <button
             type="submit"
@@ -2404,7 +2409,6 @@ function QuizQuestionDetailCard({
           </div>
         )}
 
-        {/* Auflösung erst sichtbar, wenn der Admin die Gewinner veröffentlicht hat */}
         {isResultsPublished && (
           <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 space-y-1.5">
             <p className="text-xs font-black uppercase tracking-wider text-emerald-400">
@@ -2432,7 +2436,7 @@ function QuizQuestionEditor({ initialData, nextDayNumber, onSave, onCancel }) {
   const [dayNumber, setDayNumber] = useState(initialData?.dayNumber || nextDayNumber || 1);
   const [title, setTitle] = useState(initialData?.title || '');
   const [questionText, setQuestionText] = useState(initialData?.questionText || '');
-  const [questionType, setQuestionType] = useState(initialData?.questionType || 'mc'); // 'mc' | 'text'
+  const [questionType, setQuestionType] = useState(initialData?.questionType || 'mc');
   const [points, setPoints] = useState(initialData?.points || 1);
   const [status, setStatus] = useState(initialData?.status || 'locked');
   const [imageUrl, setImageUrl] = useState(initialData?.imageUrl || '');
@@ -2549,7 +2553,6 @@ function QuizQuestionEditor({ initialData, nextDayNumber, onSave, onCancel }) {
         />
       </div>
 
-      {/* Bild & Link Sektion */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-gray-950 border border-gray-800 rounded-2xl p-4">
         <div className="space-y-2">
           <label className="text-xs font-black uppercase text-orange-400 flex items-center gap-1.5">
@@ -2596,7 +2599,6 @@ function QuizQuestionEditor({ initialData, nextDayNumber, onSave, onCancel }) {
         </div>
       </div>
 
-      {/* Fragetyp & Antwortoptionen */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -2992,7 +2994,6 @@ function ProtocolView({ minutes, users, currentUser, calItems = [], notify, askC
   const [draggedTask,    setDraggedTask]    = useState(null);
   const [compactFactsOnly, setCompactFactsOnly] = useState(false);
   const [expandedId,     setExpandedId]     = useState(null);
-  const [enlargedPoint,  setEnlargedPoint]  = useState(null);
   const [readingMinute,  setReadingMinute]  = useState(null);
   const [previewDoc,     setPreviewDoc]     = useState(null);
 
@@ -3987,6 +3988,8 @@ function ProtocolEditor({ vorstand, currentUser, onSave, onCancel, initialData, 
   const [newPointType, setNewPointType] = useState('info');
   const [newPointAssignee, setNewPointAssignee] = useState('');
   const [newPointDueDate, setNewPointDueDate] = useState('');
+  const [editingPointId, setEditingPointId] = useState(null);
+  const [editPointDraft, setEditPointDraft] = useState({ text: '', type: 'info', assignee: '', dueDate: '' });
 
   const addPoint = () => {
     if (!newPointText.trim()) return;
@@ -4021,6 +4024,40 @@ function ProtocolEditor({ vorstand, currentUser, onSave, onCancel, initialData, 
         [tName]: list.filter(x => x.id !== ptId)
       }
     });
+    if (editingPointId === ptId) setEditingPointId(null);
+  };
+
+  const startEditPoint = (pt) => {
+    setEditingPointId(pt.id);
+    setEditPointDraft({
+      text: pt.text || '',
+      type: pt.type || 'info',
+      assignee: pt.assignee || '',
+      dueDate: pt.dueDate || ''
+    });
+  };
+
+  const saveEditPoint = (tName) => {
+    if (!editPointDraft.text.trim()) return;
+    const list = form.traktanden?.[tName] || [];
+    setForm({
+      ...form,
+      traktanden: {
+        ...form.traktanden,
+        [tName]: list.map(pt =>
+          pt.id === editingPointId
+            ? {
+                ...pt,
+                text: editPointDraft.text.trim(),
+                type: editPointDraft.type,
+                assignee: editPointDraft.type === 'todo' ? editPointDraft.assignee : '',
+                dueDate: editPointDraft.type === 'todo' ? editPointDraft.dueDate : ''
+              }
+            : pt
+        )
+      }
+    });
+    setEditingPointId(null);
   };
 
   return (
@@ -4100,7 +4137,10 @@ function ProtocolEditor({ vorstand, currentUser, onSave, onCancel, initialData, 
           <button
             key={t}
             type="button"
-            onClick={() => setActiveTraktandum(t)}
+            onClick={() => {
+              setActiveTraktandum(t);
+              setEditingPointId(null);
+            }}
             className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase whitespace-nowrap transition-all ${
               activeTraktandum === t ? 'bg-orange-500 text-gray-950' : 'bg-gray-950 text-gray-400 border border-gray-800'
             }`}
@@ -4172,19 +4212,111 @@ function ProtocolEditor({ vorstand, currentUser, onSave, onCancel, initialData, 
 
         <div className="space-y-2 pt-3 border-t border-gray-800">
           {(form.traktanden?.[activeTraktandum] || []).map(pt => (
-            <div key={pt.id} className="bg-gray-900 border border-gray-800 rounded-xl p-3 flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase text-orange-400">{pt.type}</span>
-                <p className="text-sm text-white whitespace-pre-wrap">{pt.text}</p>
-                {pt.assignee && <p className="text-xs text-gray-400">@{pt.assignee}</p>}
-              </div>
-              <button
-                type="button"
-                onClick={() => removePoint(activeTraktandum, pt.id)}
-                className="text-gray-500 hover:text-red-500 p-1"
-              >
-                <Trash2 size={16} />
-              </button>
+            <div key={pt.id} className="bg-gray-900 border border-gray-800 rounded-xl p-3">
+              {editingPointId === pt.id ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'info', label: 'Info / Notiz' },
+                      { id: 'decision', label: 'Beschluss' },
+                      { id: 'todo', label: 'Pendenz (Aufgabe)' }
+                    ].map(tp => (
+                      <button
+                        key={tp.id}
+                        type="button"
+                        onClick={() => setEditPointDraft({ ...editPointDraft, type: tp.id })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black uppercase ${
+                          editPointDraft.type === tp.id ? 'bg-orange-500 text-gray-950' : 'bg-gray-950 text-gray-400 border border-gray-800'
+                        }`}
+                      >
+                        {tp.label}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={editPointDraft.text}
+                    onChange={e => setEditPointDraft({ ...editPointDraft, text: e.target.value })}
+                    className="w-full bg-gray-950 border border-orange-500/50 rounded-xl p-3 text-white focus:border-orange-500 outline-none text-sm"
+                  />
+                  {editPointDraft.type === 'todo' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <select
+                        value={editPointDraft.assignee}
+                        onChange={e => setEditPointDraft({ ...editPointDraft, assignee: e.target.value })}
+                        className="bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
+                      >
+                        <option value="">Verantwortlich wählen...</option>
+                        <option value="Gesamtvorstand">Gesamtvorstand</option>
+                        {vorstand.map(v => (
+                          <option key={v.id} value={`${v.firstName} ${v.lastName}`}>
+                            {v.firstName} {v.lastName}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="date"
+                        value={editPointDraft.dueDate}
+                        onChange={e => setEditPointDraft({ ...editPointDraft, dueDate: e.target.value })}
+                        className="bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPointId(null)}
+                      className="px-3.5 py-2 rounded-xl bg-gray-800 text-gray-300 font-bold text-xs"
+                    >
+                      Abbrechen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => saveEditPoint(activeTraktandum)}
+                      className="px-4 py-2 rounded-xl bg-orange-500 text-gray-950 font-black text-xs flex items-center gap-1.5"
+                    >
+                      <Check size={14} /> Übernehmen
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <span className="text-[10px] font-black uppercase text-orange-400">
+                      {pt.type === 'decision' ? 'Beschluss' : pt.type === 'todo' ? 'Pendenz' : 'Info'}
+                    </span>
+                    <p className="text-sm text-white whitespace-pre-wrap break-words">{pt.text}</p>
+                    {(pt.assignee || pt.dueDate) && (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {pt.assignee && <p className="text-xs text-gray-400">@{pt.assignee}</p>}
+                        {pt.dueDate && (
+                          <p className="text-xs text-gray-500">
+                            Frist: {new Date(pt.dueDate).toLocaleDateString('de-CH')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditPoint(pt)}
+                      title="Punkt bearbeiten"
+                      className="text-gray-400 hover:text-orange-400 p-1.5 rounded-lg hover:bg-gray-800 transition-colors"
+                    >
+                      <Edit2 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removePoint(activeTraktandum, pt.id)}
+                      title="Punkt löschen"
+                      className="text-gray-500 hover:text-red-500 p-1.5 rounded-lg hover:bg-gray-800 transition-colors"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -4507,10 +4639,22 @@ function EventDetail({ event, currentUser, onBack, users, notify, askConfirm }) 
   const [editingSurvey, setEditingSurvey] = useState(null);
   const [presentingIdx, setPresentingIdx] = useState(null);
   const [confettiActive, setConfettiActive] = useState(false);
+  const [quickTemplate, setQuickTemplate] = useState(null);
 
+  const isAdmin = currentUser?.role === 'admin';
   const surveys = event.surveys || [];
 
-  const updateSurveys = async (nextSurveys) => {
+  const visibleSurveys = useMemo(() => {
+    if (isAdmin) return surveys;
+    return surveys.filter(s => {
+      if (s.status === 'draft') return false;
+      const allowed = s.allowedGroups || [];
+      if (allowed.length === 0) return true;
+      return (currentUser?.groups || []).some(g => allowed.includes(g));
+    });
+  }, [surveys, isAdmin, currentUser]);
+
+  const updateEventSurveys = async (nextSurveys) => {
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'events', event.id), {
       surveys: nextSurveys
     });
@@ -4518,26 +4662,52 @@ function EventDetail({ event, currentUser, onBack, users, notify, askConfirm }) 
 
   const handleSaveSurvey = async (surveyData) => {
     const exists = surveys.some(s => s.id === surveyData.id);
-    const next = exists
+    const nextSurveys = exists
       ? surveys.map(s => (s.id === surveyData.id ? surveyData : s))
-      : [...surveys, { ...surveyData, id: Date.now().toString(), votes: {} }];
-    await updateSurveys(next);
+      : [...surveys, surveyData];
+    await updateEventSurveys(nextSurveys);
     setShowAddSurvey(false);
     setEditingSurvey(null);
-    notify("Umfrage gespeichert.", "success");
+    setQuickTemplate(null);
+    notify("Umfrage erfolgreich gespeichert.", "success");
   };
 
-  const handleStatusChange = async (surveyId, newStatus) => {
-    const next = surveys.map(s => {
-      if (s.id === surveyId) return { ...s, status: newStatus };
-      if (newStatus === 'active' && s.status === 'active') return { ...s, status: 'published' };
-      return s;
-    });
-    await updateSurveys(next);
-    if (newStatus === 'published') {
+  const handleDeleteSurvey = (survey) => {
+    askConfirm(
+      'Umfrage löschen',
+      `Möchtest du die Umfrage «${survey.question}» wirklich löschen?`,
+      async () => {
+        await updateEventSurveys(surveys.filter(s => s.id !== survey.id));
+        notify("Umfrage gelöscht.", "info");
+      }
+    );
+  };
+
+  const handleStatusChange = async (surveyId, nextStatus) => {
+    const nextSurveys = surveys.map(s => (s.id === surveyId ? { ...s, status: nextStatus } : s));
+    await updateEventSurveys(nextSurveys);
+    if (nextStatus === 'published') {
       setConfettiActive(true);
-      setTimeout(() => setConfettiActive(false), 3200);
+      setTimeout(() => setConfettiActive(false), 3800);
+      notify("Resultate wurden publiziert! 🎉", "success");
+    } else if (nextStatus === 'active') {
+      notify("Abstimmung ist jetzt LIVE!", "success");
+    } else if (nextStatus === 'suggestions') {
+      notify("Ideen-Box für Mitglieder geöffnet! 💡", "success");
+    } else {
+      notify("Status auf Entwurf gesetzt.", "info");
     }
+  };
+
+  const handleMoveSurvey = async (surveyId, direction) => {
+    const idx = surveys.findIndex(s => s.id === surveyId);
+    if (idx === -1) return;
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= surveys.length) return;
+    const copy = [...surveys];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, moved);
+    await updateEventSurveys(copy);
   };
 
   const handleVote = async (surveyId, selectedOptionIds) => {
@@ -4545,125 +4715,219 @@ function EventDetail({ event, currentUser, onBack, users, notify, askConfirm }) 
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(eventRef);
       if (!snap.exists()) return;
-      const data = snap.data();
-      const nextSurveys = (data.surveys || []).map(s => {
+      const evData = snap.data();
+      const nextSurveys = (evData.surveys || []).map(s => {
         if (s.id !== surveyId) return s;
+        const voters = s.voters || [];
+        if (voters.includes(currentUser.id)) return s;
+        const nextOptions = (s.options || []).map(opt =>
+          selectedOptionIds.includes(opt.id)
+            ? { ...opt, votes: (opt.votes || 0) + 1 }
+            : opt
+        );
         return {
           ...s,
-          votes: {
-            ...(s.votes || {}),
-            [currentUser.id]: selectedOptionIds
-          }
+          options: nextOptions,
+          voters: [...voters, currentUser.id]
         };
       });
       tx.update(eventRef, { surveys: nextSurveys });
     });
-    notify("Deine Stimme wurde gezählt!", "success");
+    notify("Deine Stimme wurde gezählt! ✓", "success");
+  };
+
+  const handleAddSuggestion = async (surveyId, text, youtubeUrl) => {
+    const cleanText = sanitizeName(text);
+    if (!cleanText) return;
+    const eventRef = doc(db, 'artifacts', appId, 'public', 'data', 'events', event.id);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(eventRef);
+      if (!snap.exists()) return;
+      const evData = snap.data();
+      const nextSurveys = (evData.surveys || []).map(s => {
+        if (s.id !== surveyId) return s;
+        const newOpt = {
+          id: `sug_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          text: cleanText,
+          youtubeUrl: (youtubeUrl || '').trim(),
+          votes: 0,
+          suggestedBy: `${currentUser.firstName} ${currentUser.lastName}`.trim(),
+          suggestedById: currentUser.id
+        };
+        return {
+          ...s,
+          options: [...(s.options || []), newOpt]
+        };
+      });
+      tx.update(eventRef, { surveys: nextSurveys });
+    });
+    notify("Dein Vorschlag wurde eingereicht! 💡", "success");
+  };
+
+  const handleDeleteSuggestion = async (surveyId, optionId) => {
+    const nextSurveys = surveys.map(s => {
+      if (s.id !== surveyId) return s;
+      return {
+        ...s,
+        options: (s.options || []).filter(o => o.id !== optionId)
+      };
+    });
+    await updateEventSurveys(nextSurveys);
+    notify("Vorschlag entfernt.", "info");
   };
 
   const handleCreateRunoff = async (survey) => {
-    const counts = {};
-    (survey.options || []).forEach(o => { counts[o.id] = 0; });
-    Object.values(survey.votes || {}).forEach(arr => {
-      (Array.isArray(arr) ? arr : [arr]).forEach(optId => {
-        if (counts[optId] !== undefined) counts[optId]++;
-      });
-    });
-    const sorted = [...(survey.options || [])].sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
-    const topOptions = sorted.slice(0, 2).map((o, idx) => ({
-      ...o,
-      id: `runoff_${Date.now()}_${idx}`
-    }));
+    const sortedOpts = [...(survey.options || [])].sort((a, b) => (b.votes || 0) - (a.votes || 0));
+    if (sortedOpts.length < 2) {
+      notify("Für eine Stichwahl werden mindestens 2 Optionen benötigt.", "error");
+      return;
+    }
+    const secondVotes = sortedOpts[1].votes || 0;
+    const topOptions = sortedOpts.filter((o, idx) => idx < 2 || (o.votes || 0) === secondVotes);
     const runoffSurvey = {
-      id: Date.now().toString(),
+      id: `runoff_${Date.now()}`,
       question: `⚡ Stichwahl: ${survey.question}`,
-      options: topOptions,
-      maxAnswers: 1,
       status: 'active',
-      allowedGroups: survey.allowedGroups || GROUPS,
-      votes: {}
+      maxAnswers: 1,
+      majorityType: survey.majorityType || 'simple',
+      allowedGroups: survey.allowedGroups || [],
+      voters: [],
+      options: topOptions.map((o, i) => ({
+        id: `ropt_${Date.now()}_${i}`,
+        text: o.text,
+        youtubeUrl: o.youtubeUrl || '',
+        votes: 0
+      }))
     };
-    const next = surveys.map(s => (s.status === 'active' ? { ...s, status: 'published' } : s));
-    await updateSurveys([...next, runoffSurvey]);
-    notify("Stichwahl gestartet!", "success");
+    await updateEventSurveys([...surveys, runoffSurvey]);
+    notify(`⚡ Stichwahl mit ${topOptions.length} Optionen live gestartet!`, "success");
   };
 
   return (
     <div className="space-y-6">
       <ConfettiOverlay active={confettiActive} />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button
-          onClick={onBack}
-          className="text-sm font-bold text-gray-400 hover:text-white flex items-center gap-1.5"
-        >
-          <ChevronRight size={18} className="rotate-180" /> Zurück zur Übersicht
-        </button>
-        {currentUser.role === 'admin' && (
-          <div className="flex items-center gap-2">
-            {surveys.length > 0 && (
-              <button
-                onClick={() => setPresentingIdx(0)}
-                className="bg-gray-800 hover:bg-gray-700 text-white font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-2"
-              >
-                <Maximize2 size={15} /> Beamer-Modus
-              </button>
-            )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gray-900 border border-gray-800 rounded-3xl p-5 sm:p-6 shadow-xl">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="p-3 bg-gray-800 hover:bg-gray-700 rounded-2xl text-gray-300 hover:text-white transition-all min-h-[44px] min-w-[44px] flex items-center justify-center"
+          >
+            <ChevronRight size={20} className="rotate-180" />
+          </button>
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-widest text-orange-500">
+              {event.category || 'Event'}
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">{event.title}</h2>
+          </div>
+        </div>
+
+        {isAdmin && !event.isArchived && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setShowAddSurvey(true)}
-              className="bg-orange-500 text-gray-950 font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5"
+              onClick={() => {
+                setQuickTemplate({
+                  question: '',
+                  options: [
+                    { id: 't1', text: 'Ja', youtubeUrl: '', votes: 0 },
+                    { id: 't2', text: 'Nein', youtubeUrl: '', votes: 0 },
+                    { id: 't3', text: 'Enthaltung', youtubeUrl: '', votes: 0 }
+                  ],
+                  maxAnswers: 1,
+                  status: 'draft'
+                });
+                setShowAddSurvey(true);
+              }}
+              className="px-3.5 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-black"
             >
-              <Plus size={16} /> Umfrage hinzufügen
+              + Ja/Nein
+            </button>
+            <button
+              onClick={() => {
+                setQuickTemplate({
+                  question: 'Ideen-Sammlung',
+                  options: [],
+                  maxAnswers: 3,
+                  status: 'suggestions'
+                });
+                setShowAddSurvey(true);
+              }}
+              className="px-3.5 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-black flex items-center gap-1.5"
+            >
+              <Lightbulb size={14} /> + Ideen-Box
+            </button>
+            <button
+              onClick={() => {
+                setQuickTemplate(null);
+                setEditingSurvey(null);
+                setShowAddSurvey(true);
+              }}
+              className="px-4 py-2.5 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-lg shadow-orange-500/20"
+            >
+              <Plus size={15} strokeWidth={3} /> Neue Umfrage
             </button>
           </div>
         )}
       </div>
 
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6">
-        <span className="text-[10px] font-black uppercase tracking-widest text-orange-500">{event.category}</span>
-        <h2 className="text-2xl sm:text-3xl font-black text-white mt-1">{event.title}</h2>
-      </div>
-
-      {(showAddSurvey || editingSurvey) && (
+      {isAdmin && (showAddSurvey || editingSurvey) && (
         <CreateSurveyForm
-          initialData={editingSurvey}
+          initialData={editingSurvey || quickTemplate}
           onSave={handleSaveSurvey}
-          onCancel={() => { setShowAddSurvey(false); setEditingSurvey(null); }}
+          onCancel={() => {
+            setShowAddSurvey(false);
+            setEditingSurvey(null);
+            setQuickTemplate(null);
+          }}
         />
       )}
 
-      <div className="space-y-4">
-        {surveys.map((s, idx) => (
-          <SurveyCard
-            key={s.id}
-            survey={s}
-            currentUser={currentUser}
-            users={users}
-            onVote={opts => handleVote(s.id, opts)}
-            onStatusChange={st => handleStatusChange(s.id, st)}
-            onCreateRunoff={() => handleCreateRunoff(s)}
-            onEdit={() => setEditingSurvey(s)}
-            onPresent={() => setPresentingIdx(idx)}
-            onDelete={() =>
-              askConfirm('Umfrage löschen', `«${s.question}» wirklich löschen?`, async () => {
-                await updateSurveys(surveys.filter(x => x.id !== s.id));
-              })
-            }
-          />
-        ))}
-      </div>
+      {visibleSurveys.length === 0 ? (
+        <div className="text-center py-16 bg-gray-900/50 border border-dashed border-gray-800 rounded-3xl space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-orange-500/10 border border-orange-500/20 text-orange-500 flex items-center justify-center mx-auto animate-pulse">
+            <BarChart3 size={24} />
+          </div>
+          <p className="text-white font-black text-base">
+            {isAdmin ? 'Noch keine Umfragen in diesem Event.' : 'Abstimmung wird vorbereitet...'}
+          </p>
+          <p className="text-xs text-gray-400 max-w-md mx-auto">
+            {isAdmin
+              ? 'Erstelle oben eine neue Umfrage oder Ideen-Box.'
+              : 'Diese Seite aktualisiert sich automatisch live, sobald der Vorstand die nächste Abstimmung startet.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-5">
+          {visibleSurveys.map((survey, idx) => (
+            <SurveyCard
+              key={survey.id}
+              survey={survey}
+              currentUser={currentUser}
+              isArchived={event.isArchived}
+              onVote={optIds => handleVote(survey.id, optIds)}
+              onStatusChange={st => handleStatusChange(survey.id, st)}
+              onCreateRunoff={() => handleCreateRunoff(survey)}
+              onAddSuggestion={(txt, yt) => handleAddSuggestion(survey.id, txt, yt)}
+              onDeleteSuggestion={optId => handleDeleteSuggestion(survey.id, optId)}
+              onEdit={() => setEditingSurvey(survey)}
+              onDelete={() => handleDeleteSurvey(survey)}
+              onPresent={() => setPresentingIdx(surveys.findIndex(x => x.id === survey.id))}
+              onMoveUp={idx > 0 ? () => handleMoveSurvey(survey.id, -1) : null}
+              onMoveDown={idx < visibleSurveys.length - 1 ? () => handleMoveSurvey(survey.id, 1) : null}
+              users={users}
+            />
+          ))}
+        </div>
+      )}
 
       {presentingIdx !== null && surveys[presentingIdx] && (
         <PresentationModal
-          event={event}
+          eventTitle={event.title}
           survey={surveys[presentingIdx]}
-          surveyIndex={presentingIdx}
-          totalSurveys={surveys.length}
-          users={users}
-          onSelectSurvey={i => setPresentingIdx(i)}
-          onStart={id => handleStatusChange(id, 'active')}
-          onPublish={id => handleStatusChange(id, 'published')}
-          onCreateRunoff={handleCreateRunoff}
           onClose={() => setPresentingIdx(null)}
+          onStatusChange={st => handleStatusChange(surveys[presentingIdx].id, st)}
+          onCreateRunoff={() => handleCreateRunoff(surveys[presentingIdx])}
         />
       )}
     </div>
@@ -4672,104 +4936,186 @@ function EventDetail({ event, currentUser, onBack, users, notify, askConfirm }) 
 
 function CreateSurveyForm({ initialData, onSave, onCancel }) {
   const [question, setQuestion] = useState(initialData?.question || '');
+  const [status, setStatus] = useState(initialData?.status || 'draft');
   const [maxAnswers, setMaxAnswers] = useState(initialData?.maxAnswers || 1);
-  const [allowedGroups, setAllowedGroups] = useState(initialData?.allowedGroups || [...GROUPS]);
+  const [majorityType, setMajorityType] = useState(initialData?.majorityType || 'simple');
+  const [allowedGroups, setAllowedGroups] = useState(initialData?.allowedGroups || []);
   const [options, setOptions] = useState(
-    initialData?.options || [
-      { id: 'opt_1', text: 'Ja', youtubeUrl: '' },
-      { id: 'opt_2', text: 'Nein', youtubeUrl: '' },
-      { id: 'opt_3', text: 'Enthaltung', youtubeUrl: '' }
-    ]
+    initialData?.options && initialData.options.length > 0
+      ? initialData.options
+      : [
+          { id: `opt_${Date.now()}_1`, text: '', youtubeUrl: '', votes: 0 },
+          { id: `opt_${Date.now()}_2`, text: '', youtubeUrl: '', votes: 0 }
+        ]
   );
 
-  const addOption = () => {
-    setOptions([...options, { id: `opt_${Date.now()}`, text: '', youtubeUrl: '' }]);
+  const toggleGroup = (g) => {
+    if (allowedGroups.includes(g)) {
+      setAllowedGroups(allowedGroups.filter(x => x !== g));
+    } else {
+      setAllowedGroups([...allowedGroups, g]);
+    }
+  };
+
+  const addOptionRow = () => {
+    setOptions([...options, { id: `opt_${Date.now()}_${options.length}`, text: '', youtubeUrl: '', votes: 0 }]);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const cleanedOptions = options.filter(o => o.text.trim());
+    onSave({
+      id: initialData?.id || `survey_${Date.now()}`,
+      question: question.trim(),
+      status,
+      maxAnswers: Number(maxAnswers) || 1,
+      majorityType,
+      allowedGroups,
+      voters: initialData?.voters || [],
+      options: cleanedOptions
+    });
   };
 
   return (
     <form
-      onSubmit={e => {
-        e.preventDefault();
-        onSave({
-          ...(initialData || {}),
-          question,
-          maxAnswers: Number(maxAnswers) || 1,
-          allowedGroups,
-          options: options.filter(o => o.text.trim()),
-          status: initialData?.status || 'draft'
-        });
-      }}
-      className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-2xl"
+      onSubmit={handleSubmit}
+      className="bg-gray-900 border-2 border-orange-500/40 rounded-3xl p-6 space-y-5 shadow-2xl"
     >
-      <h3 className="text-lg font-black text-white">{initialData ? 'Umfrage bearbeiten' : 'Neue Umfrage'}</h3>
-      <input
-        required
-        placeholder="Frage / Abstimmungstitel"
-        className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white"
-        value={question}
-        onChange={e => setQuestion(e.target.value)}
-      />
-
-      <div className="space-y-2">
-        <label className="text-xs font-bold text-gray-400 uppercase">Antwortoptionen</label>
-        {options.map((o, i) => (
-          <div key={o.id} className="flex gap-2">
-            <input
-              required
-              placeholder={`Option ${i + 1}`}
-              className="flex-1 bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
-              value={o.text}
-              onChange={e => {
-                const next = [...options];
-                next[i] = { ...o, text: e.target.value };
-                setOptions(next);
-              }}
-            />
-            <input
-              placeholder="Optional: YouTube-URL"
-              className="w-48 bg-gray-950 border border-gray-800 rounded-xl px-3 py-2.5 text-xs text-gray-300"
-              value={o.youtubeUrl || ''}
-              onChange={e => {
-                const next = [...options];
-                next[i] = { ...o, youtubeUrl: e.target.value };
-                setOptions(next);
-              }}
-            />
-            {options.length > 2 && (
-              <button
-                type="button"
-                onClick={() => setOptions(options.filter((_, idx) => idx !== i))}
-                className="p-2.5 text-gray-500 hover:text-red-500"
-              >
-                <Trash2 size={16} />
-              </button>
-            )}
-          </div>
-        ))}
-        <button type="button" onClick={addOption} className="text-xs font-black text-orange-500 hover:underline">
-          + Weitere Option hinzufügen
+      <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+        <h3 className="text-lg font-black text-white">
+          {initialData?.id ? 'Umfrage bearbeiten' : 'Neue Umfrage erstellen'}
+        </h3>
+        <button type="button" onClick={onCancel} className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-white">
+          <X size={18} />
         </button>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div>
+        <label className="text-xs font-bold text-gray-400 uppercase">Frage / Thema</label>
+        <input
+          required
+          placeholder="z.B. Welches Sujet wählen wir für 2027?"
+          value={question}
+          onChange={e => setQuestion(e.target.value)}
+          className="w-full mt-1 bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white font-bold focus:border-orange-500 outline-none"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
-          <label className="text-xs font-bold text-gray-400 uppercase block">Max. Stimmen pro Person</label>
+          <label className="text-xs font-bold text-gray-400 uppercase">Start-Status</label>
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value)}
+            className="w-full mt-1 bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-3 text-white font-bold"
+          >
+            <option value="draft">Entwurf (Unsichtbar)</option>
+            <option value="suggestions">💡 Ideen-Box offen</option>
+            <option value="active">🔥 Live-Abstimmung</option>
+          </select>
+        </div>
+        <div>
+          <label className="text-xs font-bold text-gray-400 uppercase">Max. Stimmen pro Person</label>
           <input
             type="number"
             min={1}
-            max={20}
+            max={10}
             value={maxAnswers}
             onChange={e => setMaxAnswers(e.target.value)}
-            className="mt-1 w-24 bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-white"
+            className="w-full mt-1 bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white font-bold"
           />
+        </div>
+        <div>
+          <label className="text-xs font-bold text-gray-400 uppercase">Mehrheit</label>
+          <select
+            value={majorityType}
+            onChange={e => setMajorityType(e.target.value)}
+            className="w-full mt-1 bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-3 text-white font-bold"
+          >
+            <option value="simple">Einfaches Mehr</option>
+            <option value="absolute">Absolutes Mehr (&gt;50%)</option>
+            <option value="twoThirds">Zweidrittelmehrheit (2/3)</option>
+          </select>
         </div>
       </div>
 
-      <div className="flex justify-end gap-2 pt-2">
-        <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-xl bg-gray-800 text-gray-300 font-bold text-xs">
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-gray-400 uppercase">
+            Antwortoptionen {status === 'suggestions' && '(optional bei Ideen-Box)'}
+          </label>
+          <button
+            type="button"
+            onClick={addOptionRow}
+            className="text-xs font-black text-orange-400 hover:text-orange-300"
+          >
+            + Option hinzufügen
+          </button>
+        </div>
+        {options.map((opt, idx) => (
+          <div key={opt.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <input
+              required={status !== 'suggestions' && idx < 2}
+              placeholder={`Option ${idx + 1}`}
+              value={opt.text}
+              onChange={e => {
+                const next = [...options];
+                next[idx] = { ...opt, text: e.target.value };
+                setOptions(next);
+              }}
+              className="sm:col-span-6 bg-gray-950 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-white"
+            />
+            <input
+              placeholder="Optionaler YouTube-Link"
+              value={opt.youtubeUrl || ''}
+              onChange={e => {
+                const next = [...options];
+                next[idx] = { ...opt, youtubeUrl: e.target.value };
+                setOptions(next);
+              }}
+              className="sm:col-span-5 bg-gray-950 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-300"
+            />
+            <button
+              type="button"
+              onClick={() => setOptions(options.filter((_, i) => i !== idx))}
+              className="sm:col-span-1 bg-gray-800 hover:bg-red-500/20 text-gray-400 hover:text-red-400 rounded-xl flex items-center justify-center py-2.5"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <label className="text-xs font-bold text-gray-400 uppercase block mb-2">
+          Stimmberechtigte Gruppen (leer lassen = Alle Mitglieder)
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {GROUPS.map(g => {
+            const active = allowedGroups.includes(g);
+            return (
+              <button
+                key={g}
+                type="button"
+                onClick={() => toggleGroup(g)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  active
+                    ? 'bg-orange-500 text-gray-950 border-orange-500'
+                    : 'bg-gray-950 text-gray-400 border-gray-800 hover:text-white'
+                }`}
+              >
+                {g}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex gap-3 pt-2">
+        <button type="button" onClick={onCancel} className="px-6 py-3.5 rounded-xl bg-gray-800 text-gray-300 font-bold text-sm">
           Abbrechen
         </button>
-        <button type="submit" className="px-6 py-2.5 rounded-xl bg-orange-500 text-gray-950 font-black text-xs">
+        <button type="submit" className="flex-1 bg-orange-500 text-gray-950 font-black py-3.5 rounded-xl shadow-lg active:scale-[0.99] transition-all">
           Umfrage speichern
         </button>
       </div>
@@ -4777,294 +5123,393 @@ function CreateSurveyForm({ initialData, onSave, onCancel }) {
   );
 }
 
-function SurveyCard({ survey, currentUser, onVote, onStatusChange, onCreateRunoff, onEdit, onDelete, onPresent }) {
-  const myVotes = survey.votes?.[currentUser.id] || [];
-  const [selected, setSelected] = useState(myVotes);
+function SurveyCard({
+  survey,
+  currentUser,
+  onVote,
+  onStatusChange,
+  onCreateRunoff,
+  onAddSuggestion,
+  onDeleteSuggestion,
+  isArchived,
+  onEdit,
+  onDelete,
+  onPresent,
+  onMoveUp,
+  onMoveDown
+}) {
+  const [selected, setSelected] = useState([]);
+  const [voting, setVoting] = useState(false);
   const [activePlayerUrl, setActivePlayerUrl] = useState(null);
+  const [sugText, setSugText] = useState('');
+  const [sugYt, setSugYt] = useState('');
 
-  const totalVoters = Object.keys(survey.votes || {}).length;
-  const hasVoted = myVotes.length > 0;
-
-  const optionCounts = useMemo(() => {
-    const map = {};
-    (survey.options || []).forEach(o => { map[o.id] = 0; });
-    Object.values(survey.votes || {}).forEach(v => {
-      (Array.isArray(v) ? v : [v]).forEach(optId => {
-        if (map[optId] !== undefined) map[optId]++;
-      });
-    });
-    return map;
-  }, [survey]);
-
-  const totalVotesCast = Object.values(optionCounts).reduce((a, b) => a + b, 0);
+  const isAdmin = currentUser?.role === 'admin';
+  const hasVoted = (survey.voters || []).includes(currentUser.id);
+  const totalVotes = (survey.options || []).reduce((acc, o) => acc + (o.votes || 0), 0);
+  const maxVotes = Math.max(0, ...(survey.options || []).map(o => o.votes || 0));
 
   const toggleSelect = (optId) => {
-    if (survey.status !== 'active') return;
-    if (survey.maxAnswers === 1) {
+    if (hasVoted || survey.status !== 'active') return;
+    if (selected.includes(optId)) {
+      setSelected(selected.filter(id => id !== optId));
+    } else if (selected.length < (survey.maxAnswers || 1)) {
+      setSelected([...selected, optId]);
+    } else if ((survey.maxAnswers || 1) === 1) {
       setSelected([optId]);
-    } else {
-      if (selected.includes(optId)) {
-        setSelected(selected.filter(x => x !== optId));
-      } else if (selected.length < (survey.maxAnswers || 1)) {
-        setSelected([...selected, optId]);
-      }
     }
   };
 
+  const submitVote = async () => {
+    if (selected.length === 0) return;
+    setVoting(true);
+    await onVote(selected);
+    setVoting(false);
+  };
+
+  const submitSuggestion = async (e) => {
+    e.preventDefault();
+    if (!sugText.trim()) return;
+    await onAddSuggestion(sugText, sugYt);
+    setSugText('');
+    setSugYt('');
+  };
+
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-xl">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
-            survey.status === 'active'
-              ? 'bg-green-500 text-gray-950'
-              : survey.status === 'published'
-              ? 'bg-orange-500/20 text-orange-400'
-              : 'bg-gray-800 text-gray-400'
-          }`}>
-            {survey.status === 'active' ? 'Live-Abstimmung' : survey.status === 'published' ? 'Abstimmung Beendet' : 'Entwurf'}
-          </span>
-          <h3 className="text-xl font-black text-white mt-1.5">{survey.question}</h3>
-          <p className="text-xs text-gray-400">Max. {survey.maxAnswers || 1} Stimme(n) • {totalVoters} Teilnehmende</p>
+    <div className="bg-gray-900 border border-gray-800 rounded-3xl p-5 sm:p-7 space-y-5 shadow-xl">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-gray-800 pb-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full ${
+              survey.status === 'active'
+                ? 'bg-green-500 text-gray-950 animate-pulse'
+                : survey.status === 'published'
+                ? 'bg-orange-500 text-gray-950'
+                : survey.status === 'suggestions'
+                ? 'bg-amber-500 text-gray-950'
+                : 'bg-gray-800 text-gray-400'
+            }`}>
+              {survey.status === 'active'
+                ? '🔥 Abstimmung LIVE'
+                : survey.status === 'published'
+                ? '🏆 Resultat Publiziert'
+                : survey.status === 'suggestions'
+                ? '💡 Ideen-Box offen'
+                : 'Entwurf'}
+            </span>
+            <span className="text-[10px] font-bold text-gray-400 bg-gray-950 px-2.5 py-0.5 rounded-full border border-gray-800">
+              {(survey.voters || []).length} Stimmen abgegeben
+            </span>
+            {(survey.maxAnswers || 1) > 1 && (
+              <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 px-2.5 py-0.5 rounded-full">
+                Max. {survey.maxAnswers} Stimmen
+              </span>
+            )}
+          </div>
+          <h3 className="text-xl font-black text-white">{survey.question}</h3>
         </div>
 
-        {currentUser.role === 'admin' && (
-          <div className="flex flex-wrap items-center gap-2">
-            {survey.status === 'draft' && (
-              <button
-                onClick={() => onStatusChange('active')}
-                className="px-3.5 py-2 bg-green-500 text-gray-950 font-black rounded-xl text-xs"
-              >
-                Starten
+        {isAdmin && !isArchived && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onMoveUp && (
+              <button onClick={onMoveUp} className="p-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-400 hover:text-white" title="Nach oben">
+                <ArrowUp size={15} />
               </button>
             )}
-            {survey.status === 'active' && (
-              <button
-                onClick={() => onStatusChange('published')}
-                className="px-3.5 py-2 bg-orange-500 text-gray-950 font-black rounded-xl text-xs"
-              >
-                Resultate publizieren
+            {onMoveDown && (
+              <button onClick={onMoveDown} className="p-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-400 hover:text-white" title="Nach unten">
+                <ArrowDown size={15} />
               </button>
             )}
-            {survey.status === 'published' && (
-              <button
-                onClick={onCreateRunoff}
-                className="px-3.5 py-2 bg-amber-500/20 border border-amber-500/40 text-amber-300 font-black rounded-xl text-xs flex items-center gap-1"
-              >
-                <Zap size={14} /> Stichwahl (Top 2)
-              </button>
-            )}
-            <button onClick={onPresent} className="p-2.5 bg-gray-800 rounded-xl text-gray-300 hover:text-white" title="Präsentieren">
-              <Maximize2 size={16} />
+            <button onClick={onPresent} className="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-xs font-black text-white flex items-center gap-1.5">
+              <Maximize2 size={14} /> Beamer
             </button>
-            <button onClick={onEdit} className="p-2.5 bg-gray-800 rounded-xl text-gray-300 hover:text-white" title="Bearbeiten">
-              <Edit2 size={16} />
+            <button onClick={onEdit} className="p-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300" title="Bearbeiten">
+              <Edit2 size={15} />
             </button>
-            <button onClick={onDelete} className="p-2.5 bg-gray-800 rounded-xl text-gray-400 hover:text-red-500" title="Löschen">
-              <Trash2 size={16} />
+            <button onClick={onDelete} className="p-2 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500" title="Löschen">
+              <Trash2 size={15} />
             </button>
           </div>
         )}
       </div>
 
+      {activePlayerUrl && (
+        <div className="relative rounded-2xl overflow-hidden border border-orange-500/40 bg-black aspect-video max-h-72 mx-auto">
+          <iframe
+            src={activePlayerUrl}
+            title="YouTube Player"
+            className="w-full h-full"
+            allow="autoplay; encrypted-media"
+            allowFullScreen
+          />
+          <button
+            onClick={() => setActivePlayerUrl(null)}
+            className="absolute top-2 right-2 p-2 bg-gray-950/80 text-white rounded-xl hover:bg-red-500"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {survey.status === 'suggestions' && (
+        <form onSubmit={submitSuggestion} className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 space-y-3">
+          <p className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+            <Lightbulb size={15} /> Eigenen Vorschlag einreichen
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <input
+              required
+              placeholder="Dein Sujet- oder Lied-Vorschlag..."
+              value={sugText}
+              onChange={e => setSugText(e.target.value)}
+              className="sm:col-span-6 bg-gray-950 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-white"
+            />
+            <input
+              placeholder="Optional: YouTube-Link"
+              value={sugYt}
+              onChange={e => setSugYt(e.target.value)}
+              className="sm:col-span-4 bg-gray-950 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-gray-300"
+            />
+            <button
+              type="submit"
+              className="sm:col-span-2 bg-amber-500 hover:bg-amber-400 text-gray-950 font-black rounded-xl py-2.5 text-xs"
+            >
+              Einreichen
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="space-y-2.5">
         {(survey.options || []).map(opt => {
-          const isChecked = selected.includes(opt.id);
-          const count = optionCounts[opt.id] || 0;
-          const pct = totalVotesCast > 0 ? Math.round((count / totalVotesCast) * 100) : 0;
-          const embedUrl = getYouTubeEmbedUrl(opt.youtubeUrl);
+          const isSelected = selected.includes(opt.id);
+          const pct = totalVotes > 0 ? Math.round(((opt.votes || 0) / totalVotes) * 100) : 0;
+          const isWinner = survey.status === 'published' && maxVotes > 0 && (opt.votes || 0) === maxVotes;
+          const embed = getYouTubeEmbedUrl(opt.youtubeUrl);
 
           return (
-            <div key={opt.id} className="space-y-2">
-              <div
-                onClick={() => toggleSelect(opt.id)}
-                className={`p-4 rounded-2xl border transition-all ${
-                  survey.status === 'active' ? 'cursor-pointer' : ''
-                } ${
-                  isChecked ? 'bg-orange-500/15 border-orange-500' : 'bg-gray-950 border-gray-800'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {survey.status === 'active' && (
-                      <div className={`w-5 h-5 rounded-md border flex items-center justify-center ${
-                        isChecked ? 'bg-orange-500 border-orange-500 text-gray-950' : 'border-gray-600'
-                      }`}>
-                        {isChecked && <Check size={14} strokeWidth={3} />}
-                      </div>
-                    )}
-                    <span className="font-bold text-white">{opt.text}</span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    {embedUrl && (
-                      <button
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          setActivePlayerUrl(activePlayerUrl === embedUrl ? null : embedUrl);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-400 text-xs font-bold flex items-center gap-1"
-                      >
-                        <Play size={12} /> Reinhören
-                      </button>
-                    )}
-                    {survey.status === 'published' && (
-                      <span className="text-sm font-black text-orange-400">{count} ({pct}%)</span>
-                    )}
-                  </div>
-                </div>
-
-                {survey.status === 'published' && (
-                  <div className="w-full h-2 bg-gray-900 rounded-full overflow-hidden mt-2.5">
-                    <div className="h-full bg-orange-500 transition-all duration-500" style={{ width: `${pct}%` }} />
-                  </div>
-                )}
-              </div>
-
-              {activePlayerUrl === embedUrl && embedUrl && (
-                <div className="rounded-2xl overflow-hidden border border-gray-800 bg-black aspect-video max-h-60">
-                  <iframe src={embedUrl} title={opt.text} className="w-full h-full" allow="autoplay; encrypted-media" allowFullScreen />
-                </div>
+            <div
+              key={opt.id}
+              onClick={() => toggleSelect(opt.id)}
+              className={`relative overflow-hidden rounded-2xl border p-4 transition-all ${
+                survey.status === 'active' && !hasVoted ? 'cursor-pointer' : ''
+              } ${
+                isWinner
+                  ? 'border-amber-400 bg-amber-500/10'
+                  : isSelected
+                  ? 'border-orange-500 bg-orange-500/15'
+                  : 'border-gray-800 bg-gray-950/80 hover:border-gray-700'
+              }`}
+            >
+              {survey.status === 'published' && (
+                <div
+                  style={{ width: `${pct}%` }}
+                  className={`absolute inset-y-0 left-0 transition-all duration-700 ${
+                    isWinner ? 'bg-amber-500/20' : 'bg-orange-500/15'
+                  }`}
+                />
               )}
+
+              <div className="relative z-10 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {survey.status === 'active' && !hasVoted && (
+                    <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                      isSelected ? 'bg-orange-500 border-orange-500 text-gray-950' : 'border-gray-700'
+                    }`}>
+                      {isSelected && <Check size={13} strokeWidth={3} />}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-bold text-white text-sm sm:text-base break-words">
+                      {isWinner && '👑 '}
+                      {opt.text}
+                    </p>
+                    {opt.suggestedBy && (
+                      <p className="text-[10px] text-gray-500">Vorschlag von {opt.suggestedBy}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
+                  {embed && (
+                    <button
+                      type="button"
+                      onClick={() => setActivePlayerUrl(activePlayerUrl === embed ? null : embed)}
+                      className="px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white text-xs font-black flex items-center gap-1 transition-all"
+                    >
+                      <Play size={12} /> Anhören
+                    </button>
+                  )}
+                  {survey.status === 'suggestions' && (isAdmin || opt.suggestedById === currentUser.id) && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSuggestion(opt.id)}
+                      className="p-1.5 text-gray-500 hover:text-red-400"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                  {survey.status === 'published' && (
+                    <span className="text-sm font-black text-orange-400 tabular-nums">
+                      {opt.votes || 0} ({pct}%)
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           );
         })}
       </div>
 
-      {survey.status === 'active' && (
+      {survey.status === 'active' && !hasVoted && (
         <button
-          disabled={selected.length === 0}
-          onClick={() => onVote(selected)}
-          className="w-full bg-orange-500 disabled:opacity-40 text-gray-950 font-black py-3.5 rounded-2xl shadow-lg"
+          onClick={submitVote}
+          disabled={voting || selected.length === 0}
+          className="w-full bg-orange-500 hover:bg-orange-400 disabled:opacity-40 text-gray-950 font-black py-4 rounded-2xl shadow-lg transition-all text-base"
         >
-          {hasVoted ? 'Stimme aktualisieren ✓' : 'Stimme abgeben'}
+          {voting ? 'Stimme wird gespeichert...' : `Abstimmung verbindlich senden (${selected.length}/${survey.maxAnswers || 1})`}
         </button>
+      )}
+
+      {survey.status === 'active' && hasVoted && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 text-center">
+          <p className="text-xs font-black uppercase tracking-wider text-emerald-400">
+            ✓ Deine Stimme wurde erfolgreich gezählt – warte auf Publikation!
+          </p>
+        </div>
+      )}
+
+      {isAdmin && !isArchived && (
+        <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-gray-800">
+          {survey.status === 'draft' && (
+            <>
+              <button
+                onClick={() => onStatusChange('suggestions')}
+                className="px-4 py-2.5 bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-gray-950 font-black rounded-xl text-xs flex items-center gap-1.5 transition-all"
+              >
+                <Lightbulb size={14} /> Ideen-Box öffnen
+              </button>
+              <button
+                onClick={() => onStatusChange('active')}
+                className="px-4 py-2.5 bg-green-500 hover:bg-green-400 text-gray-950 font-black rounded-xl text-xs"
+              >
+                🔥 Voting starten
+              </button>
+            </>
+          )}
+          {survey.status === 'suggestions' && (
+            <button
+              onClick={() => onStatusChange('active')}
+              className="px-4 py-2.5 bg-green-500 hover:bg-green-400 text-gray-950 font-black rounded-xl text-xs"
+            >
+              Ideen schliessen & Voting starten 🔥
+            </button>
+          )}
+          {survey.status === 'active' && (
+            <button
+              onClick={() => onStatusChange('published')}
+              className="px-4 py-2.5 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-xl text-xs"
+            >
+              🏆 Resultate publizieren
+            </button>
+          )}
+          {survey.status === 'published' && (
+            <button
+              onClick={onCreateRunoff}
+              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-gray-950 font-black rounded-xl text-xs flex items-center gap-1.5"
+            >
+              <Zap size={14} /> Stichwahl (Top 2) starten
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-function PresentationModal({ event, survey, surveyIndex, totalSurveys, users, onSelectSurvey, onStart, onPublish, onCreateRunoff, onClose }) {
-  const [showQrIntro, setShowQrIntro] = useState(survey.status === 'draft');
-  const totalVoters = Object.keys(survey.votes || {}).length;
-  const onlineUsersCount = users.filter(u => u.isOnline && Date.now() - (u.lastSeen || 0) < 120000).length;
-
-  const optionCounts = useMemo(() => {
-    const map = {};
-    (survey.options || []).forEach(o => { map[o.id] = 0; });
-    Object.values(survey.votes || {}).forEach(v => {
-      (Array.isArray(v) ? v : [v]).forEach(optId => {
-        if (map[optId] !== undefined) map[optId]++;
-      });
-    });
-    return map;
-  }, [survey]);
-
-  const totalVotesCast = Object.values(optionCounts).reduce((a, b) => a + b, 0);
+function PresentationModal({ eventTitle, survey, onClose, onStatusChange, onCreateRunoff }) {
+  const totalVotes = (survey.options || []).reduce((acc, o) => acc + (o.votes || 0), 0);
+  const maxVotes = Math.max(0, ...(survey.options || []).map(o => o.votes || 0));
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   return (
     <div className="fixed inset-0 z-[260] bg-gray-950 flex flex-col p-6 sm:p-10 overflow-y-auto">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-800 pb-5">
+      <div className="flex items-center justify-between border-b border-gray-800 pb-5">
         <div>
-          <p className="text-xs font-black uppercase tracking-widest text-orange-500">
-            {event.title} • Abstimmung {surveyIndex + 1} / {totalSurveys}
-          </p>
+          <p className="text-xs font-black uppercase tracking-widest text-orange-500">{eventTitle}</p>
           <h2 className="text-2xl sm:text-4xl font-black text-white mt-1">{survey.question}</h2>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            disabled={surveyIndex <= 0}
-            onClick={() => onSelectSurvey(surveyIndex - 1)}
-            className="px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white disabled:opacity-40"
-          >
-            ←
-          </button>
-          <button
-            disabled={surveyIndex >= totalSurveys - 1}
-            onClick={() => onSelectSurvey(surveyIndex + 1)}
-            className="px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white disabled:opacity-40"
-          >
-            →
-          </button>
-          <button
-            onClick={() => setShowQrIntro(!showQrIntro)}
-            className="px-4 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs font-black text-gray-300 flex items-center gap-1.5"
-          >
-            <QrCode size={16} /> QR-Code
-          </button>
+        <div className="flex items-center gap-2.5">
           {survey.status === 'active' && (
             <button
-              onClick={() => onPublish(survey.id)}
-              className="px-5 py-2.5 bg-orange-500 text-gray-950 font-black rounded-xl text-xs"
+              onClick={() => onStatusChange('published')}
+              className="px-5 py-3 bg-orange-500 text-gray-950 font-black rounded-2xl text-xs"
             >
-              Resultate publizieren
+              🏆 Resultate publizieren
             </button>
           )}
-          <button onClick={onClose} className="p-2.5 bg-gray-900 rounded-xl text-gray-400 hover:text-white">
+          {survey.status === 'published' && (
+            <button
+              onClick={onCreateRunoff}
+              className="px-5 py-3 bg-amber-500 text-gray-950 font-black rounded-2xl text-xs flex items-center gap-1.5"
+            >
+              <Zap size={15} /> Stichwahl mit den Bestplatzierten starten
+            </button>
+          )}
+          <button onClick={onClose} className="p-3 bg-gray-900 rounded-2xl text-gray-400 hover:text-white">
             <Minimize2 size={20} />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto py-8">
-        {showQrIntro ? (
-          <div className="bg-gray-900 border border-gray-800 rounded-3xl p-8 text-center space-y-6 w-full max-w-xl">
-            <StandardQRCodeImage value={window.location.origin} size={240} />
-            <div>
-              <p className="text-lg font-black text-white">Jetzt QR-Code scannen & abstimmen</p>
-              <p className="text-sm text-gray-400 mt-1">{onlineUsersCount} Mitglieder aktuell online</p>
-            </div>
-            <button
-              onClick={() => {
-                setShowQrIntro(false);
-                if (survey.status === 'draft') onStart(survey.id);
-              }}
-              className="w-full bg-orange-500 text-gray-950 font-black py-4 rounded-2xl text-lg"
-            >
-              Zur Abstimmung starten →
-            </button>
-          </div>
-        ) : survey.status === 'published' ? (
-          <div className="w-full space-y-4">
-            {(survey.options || []).map(opt => {
-              const count = optionCounts[opt.id] || 0;
-              const pct = totalVotesCast > 0 ? Math.round((count / totalVotesCast) * 100) : 0;
-              return (
-                <div key={opt.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-2">
-                  <div className="flex justify-between text-lg font-black text-white">
-                    <span>{opt.text}</span>
-                    <span className="text-orange-500">{count} Stimmen ({pct}%)</span>
+      <div className="flex-1 max-w-5xl w-full mx-auto py-8 flex flex-col justify-center">
+        {survey.status === 'published' ? (
+          <div className="space-y-4">
+            {[...(survey.options || [])]
+              .sort((a, b) => (b.votes || 0) - (a.votes || 0))
+              .map(opt => {
+                const pct = totalVotes > 0 ? Math.round(((opt.votes || 0) / totalVotes) * 100) : 0;
+                const isWinner = maxVotes > 0 && (opt.votes || 0) === maxVotes;
+                return (
+                  <div
+                    key={opt.id}
+                    className={`relative overflow-hidden rounded-3xl border p-6 ${
+                      isWinner ? 'border-amber-400 bg-amber-500/10' : 'border-gray-800 bg-gray-900'
+                    }`}
+                  >
+                    <div
+                      style={{ width: `${pct}%` }}
+                      className={`absolute inset-y-0 left-0 transition-all duration-700 ${
+                        isWinner ? 'bg-amber-500/25' : 'bg-orange-500/20'
+                      }`}
+                    />
+                    <div className="relative z-10 flex items-center justify-between gap-4">
+                      <span className="text-xl sm:text-3xl font-black text-white">
+                        {isWinner && '👑 '}
+                        {opt.text}
+                      </span>
+                      <span className="text-xl sm:text-3xl font-black text-orange-400 tabular-nums">
+                        {opt.votes || 0} ({pct}%)
+                      </span>
+                    </div>
                   </div>
-                  <div className="w-full h-4 bg-gray-950 rounded-full overflow-hidden">
-                    <div className="h-full bg-orange-500 transition-all duration-700" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-            <div className="flex justify-between items-center pt-4">
-              <button
-                onClick={() => onCreateRunoff(survey)}
-                className="px-5 py-3 bg-amber-500/20 border border-amber-500/40 text-amber-300 font-black rounded-2xl text-xs flex items-center gap-2"
-              >
-                <Zap size={16} /> ⚡ Stichwahl mit den Bestplatzierten starten
-              </button>
-              {surveyIndex < totalSurveys - 1 && (
-                <button
-                  onClick={() => onSelectSurvey(surveyIndex + 1)}
-                  className="px-6 py-3 bg-orange-500 text-gray-950 font-black rounded-2xl text-sm"
-                >
-                  Nächste Abstimmung →
-                </button>
-              )}
-            </div>
+                );
+              })}
           </div>
         ) : (
-          <div className="text-center py-16 bg-gray-900 border border-gray-800 rounded-3xl w-full space-y-4">
-            <p className="text-orange-400 font-black uppercase tracking-widest text-sm">Abstimmung läuft live</p>
-            <p className="text-6xl font-black text-white">{totalVoters}</p>
-            <p className="text-gray-400 text-sm">Mitglieder haben bereits abgestimmt</p>
+          <div className="text-center py-10 bg-gray-900 border border-gray-800 rounded-3xl p-8 space-y-6">
+            <p className="text-orange-400 font-black uppercase tracking-widest text-sm">
+              {survey.status === 'suggestions' ? '💡 Ideen-Box ist offen' : '🔥 Abstimmung läuft live'}
+            </p>
+            <p className="text-4xl sm:text-6xl font-black text-white tabular-nums">
+              {(survey.voters || []).length}
+            </p>
+            <p className="text-sm text-gray-400 font-bold">Abgegebene Stimmen</p>
+            <div className="pt-2">
+              <StandardQRCodeImage value={currentUrl} size={200} />
+              <p className="text-xs text-gray-500 mt-3">QR-Code scannen zum direkten Mitmachen</p>
+            </div>
           </div>
         )}
       </div>
@@ -5073,17 +5518,31 @@ function PresentationModal({ event, survey, surveyIndex, totalSurveys, users, on
 }
 
 function FilesView({ folders, files, currentUser, notify, askConfirm }) {
+  const [currentFolderId, setCurrentFolderId] = useState(null);
   const [newFolderName, setNewFolderName] = useState('');
-  const [selectedFolderId, setSelectedFolderId] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [previewFile, setPreviewFile] = useState(null);
 
-  const createFolder = async (e) => {
+  const visibleFolders = useMemo(
+    () => folders.filter(f => (f.parentId || null) === currentFolderId),
+    [folders, currentFolderId]
+  );
+
+  const visibleFiles = useMemo(
+    () => files.filter(f => (f.folderId || null) === currentFolderId),
+    [files, currentFolderId]
+  );
+
+  const currentFolder = folders.find(f => f.id === currentFolderId);
+
+  const handleCreateFolder = async (e) => {
     e.preventDefault();
     if (!newFolderName.trim()) return;
-    const id = Date.now().toString();
+    const id = `folder_${Date.now()}`;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'folders', id), {
       id,
       name: newFolderName.trim(),
+      parentId: currentFolderId,
       createdAt: Date.now()
     });
     setNewFolderName('');
@@ -5095,229 +5554,439 @@ function FilesView({ folders, files, currentUser, notify, askConfirm }) {
     if (!file) return;
     setUploading(true);
     try {
-      const dataUrl = await readFileAsDataURL(file);
-      const id = Date.now().toString();
+      const id = `file_${Date.now()}`;
+      const storagePath = `artifacts/${appId}/files/${id}_${file.name}`;
+      let downloadUrl = '';
+      try {
+        const storageRef = ref(storage, storagePath);
+        await new Promise((resolve, reject) => {
+          const task = uploadBytesResumable(storageRef, file);
+          task.on('state_changed', null, reject, async () => {
+            downloadUrl = await getDownloadURL(task.snapshot.ref);
+            resolve();
+          });
+        });
+      } catch (storageErr) {
+        downloadUrl = await readFileAsDataURL(file);
+      }
+
       await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'files', id), {
         id,
         name: file.name,
-        url: dataUrl,
-        folderId: selectedFolderId || 'root',
+        url: downloadUrl,
+        storagePath,
+        folderId: currentFolderId,
+        uploadedBy: `${currentUser.firstName} ${currentUser.lastName}`.trim(),
         createdAt: Date.now()
       });
-      notify("Datei hochgeladen.", "success");
+      notify(`«${file.name}» erfolgreich hochgeladen.`, "success");
     } catch (err) {
+      console.error(err);
       notify("Upload fehlgeschlagen.", "error");
     }
     setUploading(false);
+    e.target.value = '';
   };
-
-  const visibleFiles = files.filter(f => (selectedFolderId ? f.folderId === selectedFolderId : true));
 
   return (
     <div className="space-y-6">
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
         <div>
           <h2 className="text-2xl font-black text-white">Vorstands-Dateien</h2>
-          <p className="text-sm text-gray-400">Dokumente, Reglemente & Vorlagen</p>
+          <p className="text-xs text-gray-400 mt-1">
+            {currentFolder ? `Ordner: ${currentFolder.name}` : 'Hauptverzeichnis'}
+          </p>
         </div>
-        <label className="bg-orange-500 text-gray-950 font-black px-5 py-3 rounded-2xl text-xs cursor-pointer flex items-center gap-2">
-          <UploadCloud size={18} /> {uploading ? 'Lädt hoch...' : 'Datei hochladen'}
-          <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
-        </label>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {currentFolderId && (
+            <button
+              onClick={() => setCurrentFolderId(currentFolder?.parentId || null)}
+              className="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl text-xs"
+            >
+              ← Zurück
+            </button>
+          )}
+          <label className="px-5 py-3 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-2xl text-xs flex items-center gap-2 cursor-pointer shadow-lg">
+            <UploadCloud size={16} /> {uploading ? 'Lädt hoch...' : 'Datei hochladen'}
+            <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
+          </label>
+        </div>
       </div>
 
-      <form onSubmit={createFolder} className="flex gap-2">
+      <form onSubmit={handleCreateFolder} className="flex gap-2">
         <input
           placeholder="Neuer Ordnername..."
           value={newFolderName}
           onChange={e => setNewFolderName(e.target.value)}
-          className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-white"
+          className="flex-1 bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
         />
-        <button type="submit" className="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5">
-          <FolderPlus size={16} /> Ordner anlegen
+        <button
+          type="submit"
+          className="px-5 py-3 bg-gray-800 hover:bg-gray-700 text-white font-black rounded-2xl text-xs flex items-center gap-2"
+        >
+          <FolderPlus size={16} className="text-orange-500" /> Ordner anlegen
         </button>
       </form>
 
-      <div className="flex gap-2 overflow-x-auto pb-2">
-        <button
-          onClick={() => setSelectedFolderId(null)}
-          className={`px-4 py-2 rounded-xl text-xs font-black ${!selectedFolderId ? 'bg-orange-500 text-gray-950' : 'bg-gray-900 text-gray-400'}`}
-        >
-          Alle Dateien
-        </button>
-        {folders.map(fl => (
-          <button
-            key={fl.id}
-            onClick={() => setSelectedFolderId(fl.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 ${
-              selectedFolderId === fl.id ? 'bg-orange-500 text-gray-950' : 'bg-gray-900 text-gray-400'
-            }`}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        {visibleFolders.map(folder => (
+          <div
+            key={folder.id}
+            onClick={() => setCurrentFolderId(folder.id)}
+            className="bg-gray-900 border border-gray-800 hover:border-orange-500/40 rounded-2xl p-4 flex items-center justify-between cursor-pointer transition-all"
           >
-            <Folder size={14} /> {fl.name}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid gap-3">
-        {visibleFiles.map(f => (
-          <div key={f.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <FileText className="text-orange-500" size={20} />
-              <span className="font-bold text-white text-sm">{f.name}</span>
+            <div className="flex items-center gap-3 min-w-0">
+              <Folder className="text-orange-500 shrink-0" size={22} />
+              <span className="font-bold text-white text-sm truncate">{folder.name}</span>
             </div>
-            <div className="flex items-center gap-2">
+            {currentUser.role === 'admin' && (
               <button
-                onClick={() => triggerFileDownload(f.url, f.name)}
-                className="p-2 bg-gray-800 rounded-xl text-gray-300 hover:text-white"
+                onClick={e => {
+                  e.stopPropagation();
+                  askConfirm('Ordner löschen', `Ordner «${folder.name}» wirklich löschen?`, async () => {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'folders', folder.id));
+                    notify("Ordner gelöscht.", "info");
+                  });
+                }}
+                className="p-2 text-gray-500 hover:text-red-500"
               >
-                <Download size={16} />
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+        ))}
+
+        {visibleFiles.map(file => (
+          <div
+            key={file.id}
+            className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex items-center justify-between gap-3"
+          >
+            <div
+              onClick={() => setPreviewFile(file)}
+              className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+            >
+              <FileText className="text-blue-400 shrink-0" size={20} />
+              <div className="min-w-0">
+                <p className="font-bold text-white text-sm truncate">{file.name}</p>
+                {file.uploadedBy && <p className="text-[10px] text-gray-500">von {file.uploadedBy}</p>}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={() => triggerFileDownload(file.url, file.name)}
+                className="p-2 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300"
+                title="Herunterladen"
+              >
+                <Download size={15} />
               </button>
               <button
                 onClick={() =>
-                  askConfirm('Datei löschen', `«${f.name}» wirklich löschen?`, async () => {
-                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'files', f.id));
+                  askConfirm('Datei löschen', `Datei «${file.name}» wirklich löschen?`, async () => {
+                    try {
+                      if (file.storagePath) await deleteObject(ref(storage, file.storagePath));
+                    } catch (_) {}
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'files', file.id));
+                    notify("Datei gelöscht.", "info");
                   })
                 }
-                className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-red-500"
+                className="p-2 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500"
               >
-                <Trash2 size={16} />
+                <Trash2 size={15} />
               </button>
             </div>
           </div>
         ))}
       </div>
+
+      {previewFile && <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />}
     </div>
   );
 }
 
-function CalendarView({ calItems, notify, askConfirm }) {
+function CalendarView({ calItems, currentUser, notify, askConfirm }) {
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState('');
   const [location, setLocation] = useState('');
+  const [description, setDescription] = useState('');
+  const [editingId, setEditingId] = useState(null);
 
-  const addCalItem = async (e) => {
+  const sortedItems = useMemo(
+    () => [...calItems].sort((a, b) => (a.date || '').localeCompare(b.date || '')),
+    [calItems]
+  );
+
+  const resetForm = () => {
+    setTitle('');
+    setDate(new Date().toISOString().slice(0, 10));
+    setTime('');
+    setLocation('');
+    setDescription('');
+    setEditingId(null);
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!title.trim() || !date) return;
-    const id = Date.now().toString();
+    const id = editingId || `cal_${Date.now()}`;
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', id), {
       id,
       title: title.trim(),
       date,
-      time,
-      location: location.trim()
+      time: time.trim(),
+      location: location.trim(),
+      description: description.trim()
     });
-    setTitle('');
-    setDate('');
-    setTime('');
-    setLocation('');
-    notify("Termin eingetragen.", "success");
+    resetForm();
+    notify(editingId ? "Termin aktualisiert." : "Termin zum Kalender hinzugefügt.", "success");
   };
 
-  const sorted = [...calItems].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const startEdit = (item) => {
+    setEditingId(item.id);
+    setTitle(item.title || '');
+    setDate(item.date || new Date().toISOString().slice(0, 10));
+    setTime(item.time || '');
+    setLocation(item.location || '');
+    setDescription(item.description || '');
+  };
 
   return (
     <div className="space-y-6">
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
         <div>
-          <h2 className="text-2xl font-black text-white">Vereinskalender</h2>
-          <p className="text-sm text-gray-400">Termine & Export für iPhone / Android</p>
+          <h2 className="text-2xl font-black text-white">Vorstands- & Vereinskalender</h2>
+          <p className="text-xs text-gray-400 mt-1">Termine inkl. Ort erfassen und als .ICS exportieren</p>
         </div>
-        {sorted.length > 0 && (
+        {sortedItems.length > 0 && (
           <button
-            onClick={() => downloadICSFile(sorted)}
-            className="bg-orange-500 text-gray-950 font-black px-5 py-3 rounded-2xl text-xs flex items-center gap-2"
+            onClick={() => downloadICSFile(sortedItems, 'ruesssuuger_alle_termine.ics')}
+            className="px-5 py-3 bg-gray-800 hover:bg-gray-700 text-white font-black rounded-2xl text-xs flex items-center gap-2"
           >
-            <Download size={16} /> Alle als .ICS exportieren
+            <Download size={16} className="text-orange-500" /> Alle als .ICS exportieren
           </button>
         )}
       </div>
 
-      <form onSubmit={addCalItem} className="bg-gray-900 border border-gray-800 rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-5 gap-3">
-        <input required placeholder="Termin-Titel" value={title} onChange={e => setTitle(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white sm:col-span-2" />
-        <input required type="date" value={date} onChange={e => setDate(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-        <input type="time" value={time} onChange={e => setTime(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white" />
-        <button type="submit" className="bg-orange-500 text-gray-950 font-black rounded-xl px-4 py-2.5 text-xs">
-          + Termin speichern
-        </button>
+      <form onSubmit={handleSave} className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-black uppercase tracking-wider text-orange-500">
+            {editingId ? 'Termin bearbeiten' : 'Neuen Termin erfassen'}
+          </h3>
+          {editingId && (
+            <button type="button" onClick={resetForm} className="text-xs text-gray-400 hover:text-white font-bold">
+              Abbrechen
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <input
+            required
+            placeholder="Titel (z.B. Vorstandssitzung)"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
+          />
+          <input
+            type="date"
+            required
+            value={date}
+            onChange={e => setDate(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
+          />
+          <input
+            type="time"
+            value={time}
+            onChange={e => setTime(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
+          />
+          <input
+            placeholder="Ort (z.B. Vereinslokal, Emmen)"
+            value={location}
+            onChange={e => setLocation(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
+          />
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            placeholder="Beschreibung / Notiz (optional)"
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            className="flex-1 bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white focus:border-orange-500 outline-none"
+          />
+          <button
+            type="submit"
+            className="px-6 py-3 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg"
+          >
+            <Save size={15} /> {editingId ? 'Änderungen speichern' : 'Termin speichern'}
+          </button>
+        </div>
       </form>
 
       <div className="grid gap-3">
-        {sorted.map(item => (
-          <div key={item.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-black text-orange-500">
-                {new Date(item.date).toLocaleDateString('de-CH')} {item.time ? `• ${item.time} Uhr` : ''}
-              </p>
-              <h4 className="font-black text-white">{item.title}</h4>
-              {item.location && <p className="text-xs text-gray-400">{item.location}</p>}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => downloadICSFile(item, `${item.title}.ics`)}
-                className="p-2 bg-gray-800 rounded-xl text-gray-300 hover:text-white"
-                title="In Kalender speichern"
-              >
-                <Calendar size={16} />
-              </button>
-              <button
-                onClick={() =>
-                  askConfirm('Termin löschen', `«${item.title}» wirklich löschen?`, async () => {
-                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', item.id));
-                  })
-                }
-                className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-red-500"
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
+        {sortedItems.length === 0 ? (
+          <div className="text-center py-14 bg-gray-900/40 rounded-3xl border border-dashed border-gray-800">
+            <CalendarDays className="mx-auto text-gray-700 mb-2" size={38} />
+            <p className="text-gray-400 font-bold text-sm">Noch keine Termine eingetragen.</p>
           </div>
-        ))}
+        ) : (
+          sortedItems.map(item => (
+            <div
+              key={item.id}
+              className="bg-gray-900 border border-gray-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-orange-400">
+                  <span className="flex items-center gap-1">
+                    <Calendar size={13} /> {new Date(item.date).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })}
+                  </span>
+                  {item.time && (
+                    <span className="flex items-center gap-1 text-gray-300">
+                      <Clock size={13} /> {item.time} Uhr
+                    </span>
+                  )}
+                  {item.location && (
+                    <span className="flex items-center gap-1 text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
+                      <MapPin size={13} /> {item.location}
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-lg font-black text-white">{item.title}</h4>
+                {item.description && <p className="text-xs text-gray-400">{item.description}</p>}
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                <button
+                  onClick={() => downloadICSFile(item, `${item.title || 'termin'}.ics`)}
+                  className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300 hover:text-orange-400"
+                  title="Als .ICS herunterladen"
+                >
+                  <Download size={16} />
+                </button>
+                <button
+                  onClick={() => startEdit(item)}
+                  className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300 hover:text-white"
+                  title="Termin bearbeiten"
+                >
+                  <Edit2 size={16} />
+                </button>
+                <button
+                  onClick={() =>
+                    askConfirm('Termin löschen', `Termin «${item.title}» wirklich löschen?`, async () => {
+                      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', item.id));
+                      notify("Termin gelöscht.", "info");
+                    })
+                  }
+                  className="p-2.5 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500"
+                  title="Termin löschen"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
 }
 
 function MembersView({ users, notify, askConfirm }) {
+  const [search, setSearch] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [role, setRole] = useState('member');
   const [selectedGroups, setSelectedGroups] = useState(['Aktiv Musig']);
+  const [editingUserId, setEditingUserId] = useState(null);
 
-  const addMember = async (e) => {
-    e.preventDefault();
-    const f = sanitizeName(firstName);
-    const l = sanitizeName(lastName);
-    if (!f || !l) return;
-    const id = `${f.toLowerCase()}_${l.toLowerCase()}_${Date.now().toString().slice(-4)}`;
-    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', id), {
-      id,
-      firstName: f,
-      lastName: l,
-      role,
-      groups: selectedGroups,
-      password: ''
-    });
+  const filteredUsers = useMemo(() => {
+    return [...users]
+      .filter(u => {
+        if (!search.trim()) return true;
+        const q = search.toLowerCase();
+        return `${u.firstName} ${u.lastName}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
+  }, [users, search]);
+
+  const toggleGroup = (g) => {
+    if (selectedGroups.includes(g)) {
+      setSelectedGroups(selectedGroups.filter(x => x !== g));
+    } else {
+      setSelectedGroups([...selectedGroups, g]);
+    }
+  };
+
+  const resetForm = () => {
     setFirstName('');
     setLastName('');
-    notify("Mitglied hinzugefügt.", "success");
+    setRole('member');
+    setSelectedGroups(['Aktiv Musig']);
+    setEditingUserId(null);
+  };
+
+  const handleSaveMember = async (e) => {
+    e.preventDefault();
+    const fn = sanitizeName(firstName);
+    const ln = sanitizeName(lastName);
+    if (!fn || !ln) return;
+
+    const existing = editingUserId ? users.find(u => u.id === editingUserId) : null;
+    const id = editingUserId || `user_${Date.now()}`;
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', id), {
+      ...(existing || {}),
+      id,
+      firstName: fn,
+      lastName: ln,
+      role,
+      groups: selectedGroups
+    });
+    resetForm();
+    notify(editingUserId ? "Mitglied aktualisiert." : "Neues Mitglied hinzugefügt.", "success");
   };
 
   return (
     <div className="space-y-6">
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl p-6">
-        <h2 className="text-2xl font-black text-white">Mitgliederverwaltung ({users.length})</h2>
-      </div>
+      <form onSubmit={handleSaveMember} className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-black text-white flex items-center gap-2">
+            <UserPlus size={18} className="text-orange-500" />
+            {editingUserId ? 'Mitglied bearbeiten' : 'Neues Mitglied erfassen'}
+          </h3>
+          {editingUserId && (
+            <button type="button" onClick={resetForm} className="text-xs text-gray-400 hover:text-white font-bold">
+              Abbrechen
+            </button>
+          )}
+        </div>
 
-      <form onSubmit={addMember} className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input required placeholder="Vorname" value={firstName} onChange={e => setFirstName(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white" />
-          <input required placeholder="Nachname" value={lastName} onChange={e => setLastName(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white" />
-          <select value={role} onChange={e => setRole(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-white">
+          <input
+            required
+            placeholder="Vorname"
+            value={firstName}
+            onChange={e => setFirstName(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white"
+          />
+          <input
+            required
+            placeholder="Nachname"
+            value={lastName}
+            onChange={e => setLastName(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white"
+          />
+          <select
+            value={role}
+            onChange={e => setRole(e.target.value)}
+            className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3 text-sm text-white font-bold"
+          >
             <option value="member">Mitglied</option>
             <option value="admin">Administrator</option>
           </select>
         </div>
+
         <div className="flex flex-wrap gap-2">
           {GROUPS.map(g => {
             const active = selectedGroups.includes(g);
@@ -5325,10 +5994,8 @@ function MembersView({ users, notify, askConfirm }) {
               <button
                 key={g}
                 type="button"
-                onClick={() =>
-                  setSelectedGroups(active ? selectedGroups.filter(x => x !== g) : [...selectedGroups, g])
-                }
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                onClick={() => toggleGroup(g)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
                   active ? 'bg-orange-500 text-gray-950 border-orange-500' : 'bg-gray-950 text-gray-400 border-gray-800'
                 }`}
               >
@@ -5337,30 +6004,94 @@ function MembersView({ users, notify, askConfirm }) {
             );
           })}
         </div>
-        <button type="submit" className="bg-orange-500 text-gray-950 font-black px-5 py-3 rounded-xl text-xs">
-          + Mitglied erfassen
+
+        <button type="submit" className="px-6 py-3 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-xl text-xs">
+          {editingUserId ? 'Änderungen speichern' : 'Mitglied hinzufügen'}
         </button>
       </form>
 
-      <div className="grid gap-2.5">
-        {users.map(u => (
-          <div key={u.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex items-center justify-between">
-            <div>
-              <p className="font-black text-white">{u.firstName} {u.lastName}</p>
-              <p className="text-xs text-gray-400">{(u.groups || []).join(', ')}</p>
-            </div>
-            <button
-              onClick={() =>
-                askConfirm('Mitglied löschen', `${u.firstName} ${u.lastName} wirklich löschen?`, async () => {
-                  await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', u.id));
-                })
-              }
-              className="p-2 text-gray-500 hover:text-red-500"
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={18} />
+        <input
+          placeholder="Mitglied suchen..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="w-full bg-gray-900 border border-gray-800 rounded-2xl py-3.5 pl-11 pr-4 text-sm text-white outline-none focus:border-orange-500"
+        />
+      </div>
+
+      <div className="grid gap-3">
+        {filteredUsers.map(u => {
+          const isOnlineNow = u.isOnline && Date.now() - (u.lastSeen || 0) < 60000;
+          return (
+            <div
+              key={u.id}
+              className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <Trash2 size={16} />
-            </button>
-          </div>
-        ))}
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${isOnlineNow ? 'bg-green-500 animate-pulse' : 'bg-gray-700'}`} />
+                  <span className="font-black text-white">{u.firstName} {u.lastName}</span>
+                  {u.role === 'admin' && (
+                    <span className="text-[10px] font-black uppercase bg-orange-500 text-gray-950 px-2 py-0.5 rounded">
+                      Admin
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {(u.groups || []).map(g => (
+                    <span key={g} className="text-[10px] font-bold bg-gray-950 border border-gray-800 text-gray-400 px-2 py-0.5 rounded">
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                {u.groups?.includes('Vorstand') && u.password && (
+                  <button
+                    onClick={() =>
+                      askConfirm(
+                        'Passwort zurücksetzen',
+                        `Passwort von ${u.firstName} ${u.lastName} zurücksetzen? Beim nächsten Login kann ein neues Passwort festgelegt werden.`,
+                        async () => {
+                          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', u.id), { password: '' });
+                          notify("Passwort wurde zurückgesetzt.", "success");
+                        }
+                      )
+                    }
+                    className="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl text-[11px] font-bold"
+                  >
+                    PW Reset
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setEditingUserId(u.id);
+                    setFirstName(u.firstName || '');
+                    setLastName(u.lastName || '');
+                    setRole(u.role || 'member');
+                    setSelectedGroups(u.groups || []);
+                  }}
+                  className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300"
+                >
+                  <Edit2 size={15} />
+                </button>
+                <button
+                  onClick={() =>
+                    askConfirm('Mitglied löschen', `${u.firstName} ${u.lastName} wirklich löschen?`, async () => {
+                      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', u.id));
+                      notify("Mitglied gelöscht.", "info");
+                    })
+                  }
+                  className="p-2.5 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -5368,32 +6099,65 @@ function MembersView({ users, notify, askConfirm }) {
 
 function ReadingViewModal({ minute, vorstandMembers, onClose }) {
   return (
-    <div className="fixed inset-0 z-[260] bg-gray-950/90 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="p-5 border-b border-gray-800 flex items-center justify-between">
-          <h3 className="text-lg font-black text-white">{minute.title}</h3>
+    <div className="fixed inset-0 z-[260] bg-gray-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white text-gray-900 rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="p-5 bg-gray-100 border-b border-gray-200 flex items-center justify-between print:hidden">
+          <h3 className="font-black text-gray-900">Lese- & Druckansicht</h3>
           <div className="flex items-center gap-2">
-            <button onClick={() => window.print()} className="px-4 py-2 bg-orange-500 text-gray-950 font-black rounded-xl text-xs flex items-center gap-1.5">
-              <Printer size={14} /> Drucken
+            <button
+              onClick={() => window.print()}
+              className="px-4 py-2 bg-orange-500 text-white font-black rounded-xl text-xs flex items-center gap-1.5"
+            >
+              <Printer size={15} /> Drucken / PDF
             </button>
-            <button onClick={onClose} className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-white">
+            <button onClick={onClose} className="p-2 bg-gray-200 hover:bg-gray-300 rounded-xl text-gray-700">
               <X size={18} />
             </button>
           </div>
         </div>
-        <div className="p-6 overflow-y-auto space-y-4">
-          {TRAKTANDEN.map(t => {
-            const pts = minute.traktanden?.[t] || [];
-            if (pts.length === 0) return null;
-            return (
-              <div key={t} className="space-y-1.5">
-                <h4 className="text-xs font-black uppercase text-orange-500">{t}</h4>
-                {pts.map((p, idx) => (
-                  <p key={p.id || idx} className="text-sm text-gray-200">• {p.text}</p>
-                ))}
-              </div>
-            );
-          })}
+        <div className="p-8 overflow-y-auto space-y-6">
+          <div className="border-b-2 border-orange-500 pb-4">
+            <p className="text-xs font-black uppercase tracking-widest text-orange-600">RüssSuuger Ämme • Vorstandsprotokoll</p>
+            <h2 className="text-3xl font-black text-gray-900 mt-1">{minute.title}</h2>
+            <p className="text-sm text-gray-600 mt-1">
+              Datum: {minute.date ? new Date(minute.date).toLocaleDateString('de-CH') : '–'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {vorstandMembers.map(v => {
+              const st = minute.attendance?.[v.id] || 'present';
+              return (
+                <span key={v.id} className="text-xs font-bold px-2.5 py-1 rounded bg-gray-100 border border-gray-300">
+                  {v.firstName} {v.lastName}: {st === 'present' ? 'Anwesend' : st === 'excused' ? 'Entschuldigt' : 'Abwesend'}
+                </span>
+              );
+            })}
+          </div>
+
+          <div className="space-y-5">
+            {TRAKTANDEN.map(t => {
+              const pts = minute.traktanden?.[t] || [];
+              if (pts.length === 0) return null;
+              return (
+                <div key={t} className="space-y-2">
+                  <h4 className="text-sm font-black uppercase tracking-wider text-orange-600 border-b border-gray-200 pb-1">{t}</h4>
+                  <ul className="space-y-2">
+                    {pts.map((p, i) => (
+                      <li key={p.id || i} className="text-sm leading-relaxed">
+                        <span className="font-bold">
+                          {p.type === 'decision' ? '[Beschluss] ' : p.type === 'todo' ? (p.done ? '[Erledigt] ' : '[Pendenz] ') : '• '}
+                        </span>
+                        <span>{p.text}</span>
+                        {p.assignee && <span className="text-gray-600 font-semibold"> (@{p.assignee})</span>}
+                        {p.dueDate && <span className="text-gray-500"> [Frist: {new Date(p.dueDate).toLocaleDateString('de-CH')}]</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -5401,43 +6165,64 @@ function ReadingViewModal({ minute, vorstandMembers, onClose }) {
 }
 
 function FilePreviewModal({ file, onClose }) {
+  const isImage = /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name || '') || (file.url || '').startsWith('data:image/');
+  const isPdf = /\.pdf$/i.test(file.name || '') || (file.url || '').startsWith('data:application/pdf');
+
   return (
-    <div className="fixed inset-0 z-[260] bg-gray-950/90 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-gray-900 border border-gray-800 rounded-3xl max-w-3xl w-full p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-black text-white">{file.name}</h3>
-          <button onClick={onClose} className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-white">
-            <X size={18} />
-          </button>
+    <div className="fixed inset-0 z-[270] bg-gray-950/90 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="bg-gray-900 border border-gray-800 rounded-3xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="p-4 border-b border-gray-800 flex items-center justify-between gap-3">
+          <p className="font-black text-white text-sm truncate">{file.name}</p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => triggerFileDownload(file.url, file.name)}
+              className="px-4 py-2 bg-orange-500 text-gray-950 font-black rounded-xl text-xs flex items-center gap-1.5"
+            >
+              <Download size={14} /> Herunterladen
+            </button>
+            <button onClick={onClose} className="p-2 bg-gray-800 rounded-xl text-gray-400 hover:text-white">
+              <X size={18} />
+            </button>
+          </div>
         </div>
-        <div className="flex justify-end">
-          <button
-            onClick={() => triggerFileDownload(file.url, file.name)}
-            className="px-5 py-2.5 bg-orange-500 text-gray-950 font-black rounded-xl text-xs flex items-center gap-2"
-          >
-            <Download size={16} /> Herunterladen
-          </button>
+        <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-gray-950">
+          {isImage ? (
+            <img src={file.url} alt={file.name} className="max-w-full max-h-[72vh] object-contain rounded-xl" />
+          ) : isPdf ? (
+            <iframe src={file.url} title={file.name} className="w-full h-[72vh] rounded-xl bg-white" />
+          ) : (
+            <div className="text-center space-y-3 py-12">
+              <File className="mx-auto text-gray-600" size={48} />
+              <p className="text-sm text-gray-400">Direkte Vorschau für diesen Dateityp nicht verfügbar.</p>
+              <button
+                onClick={() => triggerFileDownload(file.url, file.name)}
+                className="px-5 py-3 bg-orange-500 text-gray-950 font-black rounded-xl text-xs"
+              >
+                Datei jetzt herunterladen
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function TabButton({ active, onClick, icon, label, badge }) {
+function TabButton({ active, onClick, icon, label, badge = 0 }) {
   return (
     <button
       onClick={onClick}
-      className={`px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all whitespace-nowrap ${
+      className={`relative px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all whitespace-nowrap min-h-[44px] ${
         active
           ? 'bg-orange-500 text-gray-950 shadow-lg shadow-orange-500/20'
-          : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
+          : 'bg-gray-900 text-gray-400 border border-gray-800 hover:text-white hover:border-gray-700'
       }`}
     >
       {icon}
       <span>{label}</span>
       {badge > 0 && (
         <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-          active ? 'bg-gray-950 text-orange-500' : 'bg-red-500 text-white'
+          active ? 'bg-gray-950 text-orange-400' : 'bg-orange-500 text-gray-950'
         }`}>
           {badge}
         </span>
@@ -5446,21 +6231,23 @@ function TabButton({ active, onClick, icon, label, badge }) {
   );
 }
 
-function MobileTabButton({ active, onClick, icon, label, badge }) {
+function MobileTabButton({ active, onClick, icon, label, badge = 0 }) {
   return (
     <button
       onClick={onClick}
-      className={`relative flex flex-col items-center justify-center py-1.5 px-3 rounded-xl transition-all ${
-        active ? 'text-orange-500' : 'text-gray-500 hover:text-gray-300'
+      className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition-all min-w-[48px] ${
+        active ? 'text-orange-500' : 'text-gray-400 hover:text-white'
       }`}
     >
-      {icon}
-      <span className="text-[10px] font-black mt-0.5">{label}</span>
-      {badge > 0 && (
-        <span className="absolute top-1 right-2 w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center">
-          {badge}
-        </span>
-      )}
+      <div className="relative">
+        {icon}
+        {badge > 0 && (
+          <span className="absolute -top-1.5 -right-2 bg-orange-500 text-gray-950 text-[9px] font-black rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
+            {badge}
+          </span>
+        )}
+      </div>
+      <span className="text-[9px] font-black mt-1 truncate max-w-[56px]">{label}</span>
     </button>
   );
 }
