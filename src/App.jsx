@@ -5681,6 +5681,8 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const formRef = useRef(null);
 
   const sortedItems = useMemo(
     () => [...calItems].sort((a, b) => (a.date || '').localeCompare(b.date || '')),
@@ -5698,27 +5700,53 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !date) return;
-    const id = editingId || `cal_${Date.now()}`;
-    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', id), {
-      id,
-      title: title.trim(),
-      date,
-      time: time.trim(),
-      location: location.trim(),
-      description: description.trim()
-    });
-    resetForm();
-    notify(editingId ? "Termin aktualisiert." : "Termin zum Kalender hinzugefügt.", "success");
+    if (!title.trim() || !date) {
+      notify("Bitte Titel und Datum angeben.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const id = editingId || `cal_${Date.now()}`;
+      await setDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'calendar', id),
+        {
+          id,
+          title: title.trim(),
+          date: String(date).slice(0, 10),
+          time: time.trim(),
+          location: location.trim(),
+          description: description.trim()
+        },
+        { merge: true }
+      );
+      const wasEditing = Boolean(editingId);
+      resetForm();
+      notify(wasEditing ? "Termin aktualisiert." : "Termin zum Kalender hinzugefügt.", "success");
+    } catch (err) {
+      console.error("Calendar Save Error:", err);
+      notify("Fehler beim Speichern des Termins: " + (err.message || "Unbekannter Fehler"), "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const startEdit = (item) => {
+    const rawDate = item.date ? String(item.date).slice(0, 10) : '';
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : new Date().toISOString().slice(0, 10);
+    const timeMatch = String(item.time || '').match(/(\d{2}:\d{2})/);
+
     setEditingId(item.id);
     setTitle(item.title || '');
-    setDate(item.date || new Date().toISOString().slice(0, 10));
-    setTime(item.time || '');
+    setDate(validDate);
+    setTime(timeMatch ? timeMatch[1] : '');
     setLocation(item.location || '');
     setDescription(item.description || '');
+
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
   };
 
   return (
@@ -5730,6 +5758,7 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
         </div>
         {sortedItems.length > 0 && (
           <button
+            type="button"
             onClick={() => downloadICSFile(sortedItems, 'ruesssuuger_alle_termine.ics')}
             className="px-5 py-3 bg-gray-800 hover:bg-gray-700 text-white font-black rounded-2xl text-xs flex items-center gap-2"
           >
@@ -5738,13 +5767,23 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
         )}
       </div>
 
-      <form onSubmit={handleSave} className="bg-gray-900 border border-gray-800 rounded-3xl p-6 space-y-4 shadow-xl">
+      <form
+        ref={formRef}
+        onSubmit={handleSave}
+        className={`bg-gray-900 rounded-3xl p-6 space-y-4 shadow-xl transition-all ${
+          editingId ? 'border-2 border-orange-500/70 ring-2 ring-orange-500/15' : 'border border-gray-800'
+        }`}
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black uppercase tracking-wider text-orange-500">
-            {editingId ? 'Termin bearbeiten' : 'Neuen Termin erfassen'}
+            {editingId ? `Termin bearbeiten: ${title || 'Unbenannt'}` : 'Neuen Termin erfassen'}
           </h3>
           {editingId && (
-            <button type="button" onClick={resetForm} className="text-xs text-gray-400 hover:text-white font-bold">
+            <button
+              type="button"
+              onClick={resetForm}
+              className="px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 hover:text-white font-bold"
+            >
               Abbrechen
             </button>
           )}
@@ -5788,9 +5827,10 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
           />
           <button
             type="submit"
-            className="px-6 py-3 bg-orange-500 hover:bg-orange-400 text-gray-950 font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg"
+            disabled={saving}
+            className="px-6 py-3 bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-gray-950 font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg"
           >
-            <Save size={15} /> {editingId ? 'Änderungen speichern' : 'Termin speichern'}
+            <Save size={15} /> {saving ? 'Speichert...' : editingId ? 'Änderungen speichern' : 'Termin speichern'}
           </button>
         </div>
       </form>
@@ -5802,61 +5842,81 @@ function CalendarView({ calItems, currentUser, notify, askConfirm }) {
             <p className="text-gray-400 font-bold text-sm">Noch keine Termine eingetragen.</p>
           </div>
         ) : (
-          sortedItems.map(item => (
-            <div
-              key={item.id}
-              className="bg-gray-900 border border-gray-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-orange-400">
-                  <span className="flex items-center gap-1">
-                    <Calendar size={13} /> {new Date(item.date).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })}
-                  </span>
-                  {item.time && (
-                    <span className="flex items-center gap-1 text-gray-300">
-                      <Clock size={13} /> {item.time} Uhr
+          sortedItems.map(item => {
+            const isBeingEdited = editingId === item.id;
+            return (
+              <div
+                key={item.id}
+                className={`bg-gray-900 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all ${
+                  isBeingEdited
+                    ? 'border-2 border-orange-500/70 bg-orange-500/5'
+                    : 'border border-gray-800'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-orange-400">
+                    {isBeingEdited && (
+                      <span className="text-[10px] font-black uppercase bg-orange-500 text-gray-950 px-2 py-0.5 rounded-md">
+                        Wird oben bearbeitet
+                      </span>
+                    )}
+                    <span className="flex items-center gap-1">
+                      <Calendar size={13} /> {item.date ? new Date(item.date).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' }) : '–'}
                     </span>
-                  )}
-                  {item.location && (
-                    <span className="flex items-center gap-1 text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
-                      <MapPin size={13} /> {item.location}
-                    </span>
-                  )}
+                    {item.time && (
+                      <span className="flex items-center gap-1 text-gray-300">
+                        <Clock size={13} /> {item.time} Uhr
+                      </span>
+                    )}
+                    {item.location && (
+                      <span className="flex items-center gap-1 text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
+                        <MapPin size={13} /> {item.location}
+                      </span>
+                    )}
+                  </div>
+                  <h4 className="text-lg font-black text-white">{item.title}</h4>
+                  {item.description && <p className="text-xs text-gray-400">{item.description}</p>}
                 </div>
-                <h4 className="text-lg font-black text-white">{item.title}</h4>
-                {item.description && <p className="text-xs text-gray-400">{item.description}</p>}
-              </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-center">
-                <button
-                  onClick={() => downloadICSFile(item, `${item.title || 'termin'}.ics`)}
-                  className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300 hover:text-orange-400"
-                  title="Als .ICS herunterladen"
-                >
-                  <Download size={16} />
-                </button>
-                <button
-                  onClick={() => startEdit(item)}
-                  className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300 hover:text-white"
-                  title="Termin bearbeiten"
-                >
-                  <Edit2 size={16} />
-                </button>
-                <button
-                  onClick={() =>
-                    askConfirm('Termin löschen', `Termin «${item.title}» wirklich löschen?`, async () => {
-                      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', item.id));
-                      notify("Termin gelöscht.", "info");
-                    })
-                  }
-                  className="p-2.5 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500"
-                  title="Termin löschen"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-2 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => downloadICSFile(item, `${item.title || 'termin'}.ics`)}
+                    className="p-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-gray-300 hover:text-orange-400"
+                    title="Als .ICS herunterladen"
+                  >
+                    <Download size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startEdit(item)}
+                    className={`p-2.5 rounded-xl transition-colors ${
+                      isBeingEdited
+                        ? 'bg-orange-500 text-gray-950'
+                        : 'bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white'
+                    }`}
+                    title="Termin bearbeiten"
+                  >
+                    <Edit2 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      askConfirm('Termin löschen', `Termin «${item.title}» wirklich löschen?`, async () => {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'calendar', item.id));
+                        if (editingId === item.id) resetForm();
+                        notify("Termin gelöscht.", "info");
+                      })
+                    }
+                    className="p-2.5 bg-gray-800 hover:bg-red-500/20 rounded-xl text-gray-400 hover:text-red-500"
+                    title="Termin löschen"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>
