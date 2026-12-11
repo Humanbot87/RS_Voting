@@ -2964,6 +2964,7 @@ function ProtocolView({ minutes, users, currentUser, calItems = [], notify, askC
   const [draggedTask,    setDraggedTask]    = useState(null);
   const [compactFactsOnly, setCompactFactsOnly] = useState(false);
   const [expandedId,     setExpandedId]     = useState(null);
+  const [activeTraktandumByMinute, setActiveTraktandumByMinute] = useState({});
   const [readingMinute,  setReadingMinute]  = useState(null);
   const [previewDoc,     setPreviewDoc]     = useState(null);
 
@@ -3805,81 +3806,206 @@ function ProtocolView({ minutes, users, currentUser, calItems = [], notify, askC
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {TRAKTANDEN.filter(t => roleFilter === 'Alle' || roleFilter === t).map(t => {
+                    {(() => {
+                      const populatedTraktanden = TRAKTANDEN.filter(t => {
+                        if (roleFilter !== 'Alle' && roleFilter !== t) return false;
                         let pts = m.traktanden?.[t] || [];
                         if (compactFactsOnly) {
                           pts = pts.filter(p => p.type === 'decision' || p.type === 'todo');
                         }
-                        if (pts.length === 0) return null;
-                        const meta = traktandumMeta[t] || { badge: 'bg-gray-800 text-gray-300', dot: 'bg-orange-500' };
+                        return pts.length > 0;
+                      });
+
+                      if (populatedTraktanden.length === 0) {
                         return (
-                          <div key={t} className="bg-gray-900/90 p-4 rounded-2xl border border-gray-800/90 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${meta.badge}`}>
-                                {t}
-                              </span>
-                              <span className="text-[10px] text-gray-500 font-bold">{pts.length} Pkt.</span>
-                            </div>
-                            <div className="space-y-2.5">
-                              {pts.map((p, idx) => {
-                                const typeKey = p.type === 'todo' && p.done ? 'done' : (p.type || 'info');
-                                const tMeta = pointTypeMeta[typeKey] || pointTypeMeta.info;
-                                return (
-                                  <div key={p.id || idx} className="bg-gray-950/80 border border-gray-800/70 rounded-xl p-3.5 text-sm space-y-2">
-                                    <div className="flex items-start justify-between gap-2">
-                                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                        {p.type === 'todo' && (
-                                          <button
-                                            onClick={() => toggleTaskDone(m, t, p.id)}
-                                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all ${
-                                              p.done ? 'bg-emerald-500 border-emerald-500 text-gray-950' : 'border-orange-500 hover:bg-orange-500/20'
-                                            }`}
-                                          >
-                                            {p.done && <Check size={13} strokeWidth={3} />}
-                                          </button>
-                                        )}
-                                        <p className={`text-gray-200 whitespace-pre-wrap break-words leading-relaxed flex-1 ${p.done ? 'line-through text-gray-500' : ''}`}>
-                                          {highlightText(p.text, searchTerm)}
-                                        </p>
-                                      </div>
-                                      {p.type && p.type !== 'info' && (
-                                        <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border shrink-0 ${tMeta.style}`}>
-                                          {tMeta.label}
-                                        </span>
-                                      )}
-                                    </div>
-                                    {(p.assignee || p.dueDate || p.docUrl) && (
-                                      <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-gray-800/60">
-                                        {p.assignee && (
-                                          <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded">
-                                            @{p.assignee}
-                                          </span>
-                                        )}
-                                        {p.dueDate && (
-                                          <span className="text-[10px] font-bold text-gray-400 bg-gray-900 px-2 py-0.5 rounded">
-                                            Frist: {new Date(p.dueDate).toLocaleDateString('de-CH')}
-                                          </span>
-                                        )}
-                                        {p.docUrl && (
-                                          <button
-                                            type="button"
-                                            onClick={() => setPreviewDoc({ url: p.docUrl, name: p.docName || 'Beilage' })}
-                                            className="text-[10px] font-bold text-blue-400 hover:underline flex items-center gap-1"
-                                          >
-                                            <Paperclip size={11} /> {p.docName || 'Beilage ansehen'}
-                                          </button>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
+                          <div className="text-center py-8 bg-gray-900/60 rounded-2xl border border-dashed border-gray-800 text-xs font-bold text-gray-500">
+                            Keine Einträge für diesen Filter vorhanden.
                           </div>
                         );
-                      })}
-                    </div>
+                      }
+
+                      const storedTab = activeTraktandumByMinute[m.id];
+                      const activeTabName =
+                        storedTab && (storedTab === 'ALLE' || populatedTraktanden.includes(storedTab))
+                          ? storedTab
+                          : searchTerm.trim().length > 0
+                          ? 'ALLE'
+                          : populatedTraktanden[0];
+
+                      const visibleTraktanden =
+                        activeTabName === 'ALLE' ? populatedTraktanden : [activeTabName];
+                      const activeIdx = populatedTraktanden.indexOf(activeTabName);
+
+                      const setMinuteTab = (tabVal) => {
+                        setActiveTraktandumByMinute(prev => ({ ...prev, [m.id]: tabVal }));
+                      };
+
+                      return (
+                        <div className="space-y-4">
+                          {/* Kachel- / Tab-Auswahl für Desktop & Mobile */}
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                            {populatedTraktanden.map(t => {
+                              let tPts = m.traktanden?.[t] || [];
+                              if (compactFactsOnly) {
+                                tPts = tPts.filter(p => p.type === 'decision' || p.type === 'todo');
+                              }
+                              const openTodoCount = tPts.filter(p => p.type === 'todo' && !p.done).length;
+                              const meta = traktandumMeta[t] || { badge: 'bg-gray-800 text-gray-300', dot: 'bg-orange-500' };
+                              const isTabActive = activeTabName === t;
+
+                              return (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => setMinuteTab(t)}
+                                  className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.98] flex flex-col justify-between gap-2 min-h-[64px] ${
+                                    isTabActive
+                                      ? 'bg-orange-500/15 border-orange-500 text-white shadow-lg shadow-orange-500/10 ring-1 ring-orange-500/30'
+                                      : 'bg-gray-900/90 border-gray-800 text-gray-400 hover:border-gray-700 hover:text-white'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 w-full">
+                                    <span className="flex items-center gap-1.5 text-xs font-black truncate">
+                                      <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dot}`} />
+                                      <span className="truncate">{t}</span>
+                                    </span>
+                                    {openTodoCount > 0 && (
+                                      <span className="text-[9px] font-black bg-orange-500 text-gray-950 px-1.5 py-0.5 rounded-md shrink-0">
+                                        {openTodoCount} offen
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-between text-[10px] font-bold">
+                                    <span className={isTabActive ? 'text-orange-400' : 'text-gray-500'}>
+                                      {tPts.length} {tPts.length === 1 ? 'Punkt' : 'Punkte'}
+                                    </span>
+                                    {isTabActive && <span className="text-orange-500">Aktiv</span>}
+                                  </div>
+                                </button>
+                              );
+                            })}
+
+                            {populatedTraktanden.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setMinuteTab('ALLE')}
+                                className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.98] flex flex-col justify-between gap-2 min-h-[64px] ${
+                                  activeTabName === 'ALLE'
+                                    ? 'bg-orange-500 text-gray-950 border-orange-500 shadow-lg'
+                                    : 'bg-gray-950/80 border-gray-800 text-gray-400 hover:border-gray-700 hover:text-white'
+                                }`}
+                              >
+                                <span className="text-xs font-black uppercase tracking-wider">Alle anzeigen</span>
+                                <span className={`text-[10px] font-bold ${activeTabName === 'ALLE' ? 'text-gray-900' : 'text-gray-500'}`}>
+                                  {populatedTraktanden.length} Ressorts
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Aktiver Inhalt (entweder 1 gewähltes Ressort oder Alle im Grid) */}
+                          <div className={activeTabName === 'ALLE' ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'space-y-4'}>
+                            {visibleTraktanden.map(t => {
+                              let pts = m.traktanden?.[t] || [];
+                              if (compactFactsOnly) {
+                                pts = pts.filter(p => p.type === 'decision' || p.type === 'todo');
+                              }
+                              const meta = traktandumMeta[t] || { badge: 'bg-gray-800 text-gray-300', dot: 'bg-orange-500' };
+                              return (
+                                <div key={t} className="bg-gray-900/90 p-4 sm:p-5 rounded-2xl border border-gray-800/90 space-y-3 animate-in fade-in duration-200">
+                                  <div className="flex items-center justify-between border-b border-gray-800/70 pb-2.5">
+                                    <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${meta.badge}`}>
+                                      {t}
+                                    </span>
+                                    <span className="text-[10px] text-gray-500 font-bold">{pts.length} {pts.length === 1 ? 'Punkt' : 'Punkte'}</span>
+                                  </div>
+                                  <div className="space-y-2.5">
+                                    {pts.map((p, idx) => {
+                                      const typeKey = p.type === 'todo' && p.done ? 'done' : (p.type || 'info');
+                                      const tMeta = pointTypeMeta[typeKey] || pointTypeMeta.info;
+                                      return (
+                                        <div key={p.id || idx} className="bg-gray-950/80 border border-gray-800/70 rounded-xl p-3.5 text-sm space-y-2">
+                                          <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                              {p.type === 'todo' && (
+                                                <button
+                                                  onClick={() => toggleTaskDone(m, t, p.id)}
+                                                  className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all ${
+                                                    p.done ? 'bg-emerald-500 border-emerald-500 text-gray-950' : 'border-orange-500 hover:bg-orange-500/20'
+                                                  }`}
+                                                >
+                                                  {p.done && <Check size={13} strokeWidth={3} />}
+                                                </button>
+                                              )}
+                                              <p className={`text-gray-200 whitespace-pre-wrap break-words leading-relaxed flex-1 ${p.done ? 'line-through text-gray-500' : ''}`}>
+                                                {highlightText(p.text, searchTerm)}
+                                              </p>
+                                            </div>
+                                            {p.type && p.type !== 'info' && (
+                                              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border shrink-0 ${tMeta.style}`}>
+                                                {tMeta.label}
+                                              </span>
+                                            )}
+                                          </div>
+                                          {(p.assignee || p.dueDate || p.docUrl) && (
+                                            <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-gray-800/60">
+                                              {p.assignee && (
+                                                <span className="text-[10px] font-bold text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded">
+                                                  @{p.assignee}
+                                                </span>
+                                              )}
+                                              {p.dueDate && (
+                                                <span className="text-[10px] font-bold text-gray-400 bg-gray-900 px-2 py-0.5 rounded">
+                                                  Frist: {new Date(p.dueDate).toLocaleDateString('de-CH')}
+                                                </span>
+                                              )}
+                                              {p.docUrl && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setPreviewDoc({ url: p.docUrl, name: p.docName || 'Beilage' })}
+                                                  className="text-[10px] font-bold text-blue-400 hover:underline flex items-center gap-1"
+                                                >
+                                                  <Paperclip size={11} /> {p.docName || 'Beilage ansehen'}
+                                                </button>
+                                              )}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {/* Schnelle Vor/Zurück-Navigation am Ende des Ressorts */}
+                                  {activeTabName !== 'ALLE' && populatedTraktanden.length > 1 && (
+                                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-800/70">
+                                      <button
+                                        type="button"
+                                        disabled={activeIdx <= 0}
+                                        onClick={() => setMinuteTab(populatedTraktanden[activeIdx - 1])}
+                                        className="px-3.5 py-2 rounded-xl bg-gray-950 border border-gray-800 text-xs font-bold text-gray-300 hover:text-white hover:border-gray-700 disabled:opacity-30 transition-all min-h-[40px]"
+                                      >
+                                        ← {activeIdx > 0 ? populatedTraktanden[activeIdx - 1] : 'Anfang'}
+                                      </button>
+                                      <span className="text-[10px] font-black text-gray-500">
+                                        {activeIdx + 1} / {populatedTraktanden.length}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={activeIdx >= populatedTraktanden.length - 1}
+                                        onClick={() => setMinuteTab(populatedTraktanden[activeIdx + 1])}
+                                        className="px-3.5 py-2 rounded-xl bg-gray-950 border border-gray-800 text-xs font-bold text-orange-400 hover:text-orange-300 hover:border-orange-500/40 disabled:opacity-30 transition-all min-h-[40px]"
+                                      >
+                                        {activeIdx < populatedTraktanden.length - 1 ? populatedTraktanden[activeIdx + 1] : 'Ende'} →
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
